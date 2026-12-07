@@ -18,8 +18,27 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { createFileRoute, redirect } from '@tanstack/react-router'
 
+import { statusQueryOptions } from '@/lib/status-query'
+
+function isPublicSignupAllowed(
+  status: Record<string, unknown> | null | undefined
+) {
+  if (!status) return true
+  if (status.self_use_mode_enabled) return false
+  if (status.register_enabled === false) return false
+  return true
+}
+
 export const Route = createFileRoute('/(auth)/register')({
-  beforeLoad: ({ location }) => {
+  beforeLoad: async ({ context, location }) => {
+    const status = await context.queryClient.fetchQuery(statusQueryOptions)
+    if (!isPublicSignupAllowed(status as Record<string, unknown> | null)) {
+      throw redirect({
+        to: '/sign-in',
+        search: location.search,
+        replace: true,
+      })
+    }
     throw redirect({
       to: '/sign-up',
       search: location.search,

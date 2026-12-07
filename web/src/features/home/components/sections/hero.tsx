@@ -51,6 +51,9 @@ export function Hero(props: HeroProps) {
   const docsUrl =
     (status?.docs_link as string | undefined) || 'https://docs.tokenlink.one'
 
+  const signupAllowed =
+    !status?.self_use_mode_enabled && status?.register_enabled !== false
+
   const renderDocsButton = () => {
     const isExternal = docsUrl.startsWith('http')
     if (isExternal) {
@@ -152,9 +155,11 @@ export function Hero(props: HeroProps) {
               <>
                 <Button
                   className='group h-11 rounded-lg px-5 text-sm font-medium'
-                  render={<Link to='/sign-up' />}
+                  render={
+                    <Link to={signupAllowed ? '/sign-up' : '/sign-in'} />
+                  }
                 >
-                  {t('Get Started')}
+                  {signupAllowed ? t('Get Started') : t('Sign In')}
                   <ArrowRight className='ml-1.5 size-4 transition-transform duration-200 group-hover:translate-x-0.5' />
                 </Button>
                 <Button

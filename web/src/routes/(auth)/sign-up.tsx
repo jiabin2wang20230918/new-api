@@ -19,16 +19,31 @@ For commercial licensing, please contact support@quantumnous.com
 import { createFileRoute, redirect } from '@tanstack/react-router'
 
 import { SignUp } from '@/features/auth/sign-up'
+import { statusQueryOptions } from '@/lib/status-query'
 import { useAuthStore } from '@/stores/auth-store'
+
+function isPublicSignupAllowed(
+  status: Record<string, unknown> | null | undefined
+) {
+  if (!status) return true
+  if (status.self_use_mode_enabled) return false
+  if (status.register_enabled === false) return false
+  return true
+}
 
 export const Route = createFileRoute('/(auth)/sign-up')({
   component: SignUp,
-  beforeLoad: async () => {
+  beforeLoad: async ({ context }) => {
     const { auth } = useAuthStore.getState()
 
-    // 如果已经有用户信息，说明已登录，注册页对其无意义，跳转到 dashboard
+    // Already signed in — registration page is useless
     if (auth.user) {
       throw redirect({ to: '/dashboard' })
+    }
+
+    const status = await context.queryClient.fetchQuery(statusQueryOptions)
+    if (!isPublicSignupAllowed(status as Record<string, unknown> | null)) {
+      throw redirect({ to: '/sign-in', replace: true })
     }
   },
 })
