@@ -20,24 +20,48 @@ import { type SVGProps } from 'react'
 
 import { cn } from '@/lib/utils'
 
+/**
+ * TokenLink "Linked T" mark (Scheme A).
+ * Stadium chain-link crossbar with a stem threaded through the hole;
+ * the ring bottom stroke stays in front of the stem.
+ * Drawn as currentColor for crisp 24x24 sidebar / mono usage.
+ */
 export function Logo({ className, ...props }: SVGProps<SVGSVGElement>) {
   return (
     <svg
-      id='newapi-logo'
+      id='tokenlink-logo'
       viewBox='0 0 24 24'
       xmlns='http://www.w3.org/2000/svg'
       height='24'
       width='24'
       fill='none'
-      stroke='currentColor'
-      strokeWidth='2'
-      strokeLinecap='round'
-      strokeLinejoin='round'
       className={cn('size-6', className)}
       {...props}
     >
-      <title>New API</title>
-      <path d='M15 6v12a3 3 0 1 0 3-3H6a3 3 0 1 0 3 3V6a3 3 0 1 0-3 3h12a3 3 0 1 0-3-3' />
+      <title>TokenLink</title>
+      {/* Ring (crossbar) */}
+      <rect
+        x='3.75'
+        y='4.125'
+        width='16.5'
+        height='7.5'
+        rx='3.75'
+        stroke='currentColor'
+        strokeWidth='1.95'
+        strokeLinecap='round'
+        strokeLinejoin='round'
+        fill='none'
+      />
+      {/* Stem top (inside the hole, below the ring's top stroke) */}
+      <path
+        fill='currentColor'
+        d='M10.9875 7.6125a1.0125 1.0125 0 0 1 2.025 0V9.675h-2.025Z'
+      />
+      {/* Stem bottom (below the ring; ring bottom stroke remains in front) */}
+      <path
+        fill='currentColor'
+        d='M10.9875 11.625H13.0125V18.4875a1.0125 1.0125 0 0 1-2.025 0Z'
+      />
     </svg>
   )
 }
