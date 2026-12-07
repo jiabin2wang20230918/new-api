@@ -41,16 +41,14 @@ export function AuthLayout({ children }: AuthLayoutProps) {
         <div className='relative h-8 w-8'>
           {loading ? (
             <Skeleton className='absolute inset-0 rounded-full' />
+          ) : logo === DEFAULT_LOGO ? (
+            <BrandMark className='h-8 w-8' aria-label={t('Logo')} />
           ) : (
-            {logo === DEFAULT_LOGO ? (
-              <BrandMark className='h-8 w-8' aria-label={t('Logo')} />
-            ) : (
-              <img
-                src={logo}
-                alt={t('Logo')}
-                className='h-8 w-8 rounded-full object-cover'
-              />
-            )}
+            <img
+              src={logo}
+              alt={t('Logo')}
+              className='h-8 w-8 rounded-full object-cover'
+            />
           )}
         </div>
         {loading ? (
