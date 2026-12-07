@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="160" viewBox="0 0 640 160">
+  <defs><style>
+    @font-face {
+      font-family: 'GeistVar';
+      src: url('file:///usr/share/fonts/truetype/sand-box/google/Geist/Geist-VariableFont_wght.ttf') format('truetype');
+      font-weight: 100 900;
+      font-style: normal;
+    }
+    @font-face {
+      font-family: 'InterVar';
+      src: url('file:///usr/share/fonts/truetype/sand-box/google/Inter/Inter-VariableFont_opsz,wght.ttf') format('truetype');
+      font-weight: 100 900;
+      font-style: normal;
+    }
+    </style></defs>
+  <rect width="640" height="160" rx="24" fill="#0B1220"/>
+  <svg x="32" y="32" width="96" height="96" viewBox="0 0 64 64">
+    <rect width="64" height="64" rx="14" fill="#152033"/>
+    
+    <g fill="none" stroke="#2DD4BF" stroke-width="5.2" stroke-linecap="round" stroke-linejoin="round">
+      <rect x="10" y="11" width="44" height="20" rx="10"/>
+    </g>
+    <path fill="#2DD4BF" d="M29.3 20.299999999999997 a2.7 2.7 0 0 1 5.4 0 V25.8 H29.3 Z"/>
+    <path fill="#2DD4BF" d="M29.3 31 H34.7 V49.3 a2.7 2.7 0 0 1 -5.4 0 Z"/>
+    
+  </svg>
+  <text x="150" y="100" font-family="GeistVar, InterVar, sans-serif" font-weight="650"
+        font-size="56" letter-spacing="-1.2">
+    <tspan fill="#F8FAFC">Token</tspan><tspan fill="#2DD4BF">Link</tspan>
+  </text>
+</svg>
