@@ -22,12 +22,15 @@ type codexModelCatalog struct {
 	Models []json.RawMessage `json:"models"`
 }
 
-// ListCodexModels answers Codex remote model discovery. It asks every Sub2API
-// channel the caller's models route to for its Codex catalog and keeps only
-// the slugs the caller can call through this gateway: the slug must pass the
+// ListCodexModels answers Codex remote model discovery. It asks every OpenAI
+// Sub2API channel the caller's models route to for its Codex catalog and keeps
+// only the slugs the caller can call through this gateway: the slug must pass the
 // same group, token limit and billing filters as ListModels, and the channel
 // that listed it must serve it. An empty intersection answers 200 with an
 // empty models array; a failure of every Sub2API upstream answers 502.
+// Codex is an OpenAI client, so a Sub2API channel is a candidate only when it
+// serves at least one gpt-* model; Sub2API channels bound to other platform
+// groups (for example a Claude group) are never fetched or merged.
 func ListCodexModels(c *gin.Context, clientVersion string) {
 	callableModels, ownerGroups, err := getCallableModelNames(c)
 	if err != nil {
@@ -42,9 +45,13 @@ func ListCodexModels(c *gin.Context, clientVersion string) {
 			if err != nil || channel == nil || channel.Type != constant.ChannelTypeSub2API {
 				continue
 			}
-			if !slices.ContainsFunc(channels, func(existing *model.Channel) bool { return existing.Id == channel.Id }) {
-				channels = append(channels, channel)
+			if slices.ContainsFunc(channels, func(existing *model.Channel) bool { return existing.Id == channel.Id }) {
+				continue
 			}
+			if !slices.ContainsFunc(channel.GetModels(), func(name string) bool { return strings.HasPrefix(name, "gpt-") }) {
+				continue
+			}
+			channels = append(channels, channel)
 		}
 	}
 	slices.SortStableFunc(channels, func(a, b *model.Channel) int {

@@ -716,9 +716,11 @@ func TestListCodexModelsIntersectsSub2APICatalogWithCallableModels(t *testing.T)
 	withTieredBillingConfig(t, map[string]string{
 		"zz-codex-priced":       "tiered_expr",
 		"zz-codex-other-priced": "tiered_expr",
+		"claude-zz-codex":       "tiered_expr",
 	}, map[string]string{
 		"zz-codex-priced":       `tier("base", p * 1 + c * 2)`,
 		"zz-codex-other-priced": `tier("base", p * 1 + c * 2)`,
+		"claude-zz-codex":       `tier("base", p * 1 + c * 2)`,
 	})
 	db := setupModelListControllerTestDB(t)
 	originalMemoryCacheEnabled := common.MemoryCacheEnabled
@@ -744,11 +746,24 @@ func TestListCodexModelsIntersectsSub2APICatalogWithCallableModels(t *testing.T)
 			`{"slug":"zz-codex-other-priced"}]}`))
 	}))
 	t.Cleanup(upstream.Close)
+	claudeUpstreamHits := 0
+	claudeUpstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		claudeUpstreamHits++
+		_, _ = w.Write([]byte(`{"models":[{"slug":"claude-zz-codex"}]}`))
+	}))
+	t.Cleanup(claudeUpstream.Close)
 
 	baseURL := upstream.URL
 	require.NoError(t, db.Create(&model.Channel{
 		Id: 801, Type: constant.ChannelTypeSub2API, Key: "sub2api-key", Status: common.ChannelStatusEnabled,
-		Name: "sub2api-openai", Group: "default", Models: "zz-codex-priced,zz-codex-unpriced", BaseURL: &baseURL,
+		Name: "sub2api-openai", Group: "default", Models: "gpt-zz-codex,zz-codex-priced,zz-codex-unpriced", BaseURL: &baseURL,
+	}).Error)
+	// A Sub2API channel bound to a Claude group serves no gpt-* model, so its
+	// Codex catalog must be neither fetched nor merged.
+	claudeBaseURL := claudeUpstream.URL
+	require.NoError(t, db.Create(&model.Channel{
+		Id: 803, Type: constant.ChannelTypeSub2API, Key: "sub2api-claude-key", Status: common.ChannelStatusEnabled,
+		Name: "sub2api-claude", Group: "default", Models: "claude-zz-codex", BaseURL: &claudeBaseURL,
 	}).Error)
 	// zz-codex-other-priced is callable but served by a non-Sub2API channel,
 	// so the Sub2API catalog entry for it must not be kept.
@@ -760,6 +775,7 @@ func TestListCodexModelsIntersectsSub2APICatalogWithCallableModels(t *testing.T)
 		{Group: "default", Model: "zz-codex-priced", ChannelId: 801, Enabled: true},
 		{Group: "default", Model: "zz-codex-unpriced", ChannelId: 801, Enabled: true},
 		{Group: "default", Model: "zz-codex-other-priced", ChannelId: 802, Enabled: true},
+		{Group: "default", Model: "claude-zz-codex", ChannelId: 803, Enabled: true},
 	}).Error)
 	model.InitChannelCache()
 
@@ -780,6 +796,7 @@ func TestListCodexModelsIntersectsSub2APICatalogWithCallableModels(t *testing.T)
 	require.NoError(t, common.Unmarshal(recorder.Body.Bytes(), &payload))
 	require.Len(t, payload["models"], 1)
 	assert.Equal(t, map[string]any{"slug": "zz-codex-priced", "display_name": "Priced", "context_window": float64(272000)}, payload["models"][0])
+	assert.Zero(t, claudeUpstreamHits)
 
 	upstreamStatus = http.StatusInternalServerError
 	recorder = listCodex()
