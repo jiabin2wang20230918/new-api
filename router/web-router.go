@@ -36,7 +36,10 @@ func SetWebRouter(router *gin.Engine, assets WebAssets, pluginDispatcher gin.Han
 		middleware.Cache(),
 		middleware.ServeFrontendFiles(frontendFS),
 		func(c *gin.Context) {
-			if strings.HasPrefix(c.Request.RequestURI, "/v1") || strings.HasPrefix(c.Request.RequestURI, "/api") || strings.HasPrefix(c.Request.RequestURI, "/assets") {
+			// API clients that miss the /v1 prefix (Codex model discovery on
+			// /models, or the ChatGPT backend path) get a JSON 404, not the SPA.
+			apiClientModels := c.Request.URL.Path == "/models" && (c.Query("client_version") != "" || c.GetHeader("Authorization") != "")
+			if apiClientModels || strings.HasPrefix(c.Request.RequestURI, "/backend-api") || strings.HasPrefix(c.Request.RequestURI, "/v1") || strings.HasPrefix(c.Request.RequestURI, "/api") || strings.HasPrefix(c.Request.RequestURI, "/assets") {
 				controller.RelayNotFound(c)
 				return
 			}
