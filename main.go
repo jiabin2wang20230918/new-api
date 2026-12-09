@@ -5,6 +5,7 @@ import (
 	"context"
 	"embed"
 	"errors"
+	"html"
 	"log"
 	"net"
 	"net/http"
@@ -271,44 +272,40 @@ func main() {
 	common.SysLog(common.LogText("server exited"))
 }
 
+// InjectUmamiAnalytics replaces the umami placeholder in index.html. When
+// UMAMI_WEBSITE_ID is set it emits an inert type="text/plain" descriptor
+// instead of an executable script; the web console's cookie consent gate
+// turns it into a real script only after the visitor accepts analytics.
 func InjectUmamiAnalytics() {
 	analyticsInjectBuilder := &strings.Builder{}
-	if os.Getenv("UMAMI_WEBSITE_ID") != "" {
-		umamiSiteID := os.Getenv("UMAMI_WEBSITE_ID")
+	if umamiSiteID := os.Getenv("UMAMI_WEBSITE_ID"); umamiSiteID != "" {
 		umamiScriptURL := os.Getenv("UMAMI_SCRIPT_URL")
 		if umamiScriptURL == "" {
 			umamiScriptURL = "https://analytics.umami.is/script.js"
 		}
-		analyticsInjectBuilder.WriteString("<script defer src=\"")
-		analyticsInjectBuilder.WriteString(umamiScriptURL)
-		analyticsInjectBuilder.WriteString("\" data-website-id=\"")
-		analyticsInjectBuilder.WriteString(umamiSiteID)
-		analyticsInjectBuilder.WriteString("\"></script>")
+		analyticsInjectBuilder.WriteString(`<script type="text/plain" data-tl-consent="analytics" data-tl-provider="umami" data-src="`)
+		analyticsInjectBuilder.WriteString(html.EscapeString(umamiScriptURL))
+		analyticsInjectBuilder.WriteString(`" data-website-id="`)
+		analyticsInjectBuilder.WriteString(html.EscapeString(umamiSiteID))
+		analyticsInjectBuilder.WriteString(`"></script>`)
 	}
-	analyticsInjectBuilder.WriteString("<!--Umami QuantumNous-->\n")
+	analyticsInjectBuilder.WriteString("<!--Umami-->\n")
 	analyticsInject := []byte(analyticsInjectBuilder.String())
 	placeholder := []byte("<!--umami-->\n")
 	indexPage = bytes.ReplaceAll(indexPage, placeholder, analyticsInject)
 }
 
+// InjectGoogleAnalytics replaces the Google Analytics placeholder in
+// index.html. When GOOGLE_ANALYTICS_ID is set it emits an inert descriptor
+// that the web console's cookie consent gate activates only after consent.
 func InjectGoogleAnalytics() {
 	analyticsInjectBuilder := &strings.Builder{}
-	if os.Getenv("GOOGLE_ANALYTICS_ID") != "" {
-		gaID := os.Getenv("GOOGLE_ANALYTICS_ID")
-		// Google Analytics 4 (gtag.js)
-		analyticsInjectBuilder.WriteString("<script async src=\"https://www.googletagmanager.com/gtag/js?id=")
-		analyticsInjectBuilder.WriteString(gaID)
-		analyticsInjectBuilder.WriteString("\"></script>")
-		analyticsInjectBuilder.WriteString("<script>")
-		analyticsInjectBuilder.WriteString("window.dataLayer = window.dataLayer || [];")
-		analyticsInjectBuilder.WriteString("function gtag(){dataLayer.push(arguments);}")
-		analyticsInjectBuilder.WriteString("gtag('js', new Date());")
-		analyticsInjectBuilder.WriteString("gtag('config', '")
-		analyticsInjectBuilder.WriteString(gaID)
-		analyticsInjectBuilder.WriteString("');")
-		analyticsInjectBuilder.WriteString("</script>")
+	if gaID := os.Getenv("GOOGLE_ANALYTICS_ID"); gaID != "" {
+		analyticsInjectBuilder.WriteString(`<script type="text/plain" data-tl-consent="analytics" data-tl-provider="ga" data-id="`)
+		analyticsInjectBuilder.WriteString(html.EscapeString(gaID))
+		analyticsInjectBuilder.WriteString(`"></script>`)
 	}
-	analyticsInjectBuilder.WriteString("<!--Google Analytics QuantumNous-->\n")
+	analyticsInjectBuilder.WriteString("<!--Google Analytics-->\n")
 	analyticsInject := []byte(analyticsInjectBuilder.String())
 	placeholder := []byte("<!--Google Analytics-->\n")
 	indexPage = bytes.ReplaceAll(indexPage, placeholder, analyticsInject)

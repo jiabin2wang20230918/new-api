@@ -21,6 +21,7 @@ import { Fragment } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { Logo as BrandMark } from '@/assets/logo'
+import { CookieSettingsButton } from '@/components/cookie-consent'
 import { HtmlContent } from '@/components/html-content'
 import { useStatus } from '@/hooks/use-status'
 import { useSystemConfig } from '@/hooks/use-system-config'
@@ -98,11 +99,7 @@ function ProjectAttribution(props: { currentYear: number; inline?: boolean }) {
 
 export function Footer(props: FooterProps) {
   const { t } = useTranslation()
-  const {
-    systemName,
-    logo: systemLogo,
-    footerHtml,
-  } = useSystemConfig()
+  const { systemName, logo: systemLogo, footerHtml } = useSystemConfig()
 
   const displayLogo = systemLogo || props.logo || '/logo.png'
   const displayName = systemName || props.name || 'TokenLink'
@@ -125,6 +122,7 @@ export function Footer(props: FooterProps) {
             />
             <div className='border-border/60 text-muted-foreground/45 flex w-full flex-wrap items-center justify-center gap-x-3 gap-y-1 border-t pt-4 text-xs sm:w-auto sm:justify-end sm:border-t-0 sm:border-l sm:pt-0 sm:pl-5'>
               <LegalLinks />
+              <CookieSettingsButton className='text-muted-foreground/45 hover:text-foreground h-auto p-0 text-xs font-normal' />
               <ProjectAttribution currentYear={currentYear} inline />
             </div>
           </div>
@@ -167,6 +165,10 @@ export function Footer(props: FooterProps) {
               {props.copyright ?? t('footer.defaultCopyright')}
             </span>
             <LegalLinks leadingSeparator />
+            <CookieSettingsButton
+              leadingSeparator
+              className='text-muted-foreground/40 hover:text-foreground h-auto p-0 text-xs font-normal'
+            />
           </div>
           <ProjectAttribution currentYear={currentYear} />
         </div>
