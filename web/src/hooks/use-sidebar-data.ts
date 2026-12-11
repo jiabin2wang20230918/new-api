@@ -19,6 +19,7 @@ For commercial licensing, please contact support@quantumnous.com
 import {
   Activity,
   Box,
+  CircuitBoard,
   ClipboardList,
   CreditCard,
   FileText,
@@ -152,6 +153,11 @@ export function useSidebarData(badges: SidebarBadges = {}): SidebarData {
             title: t('Redemption Codes'),
             url: '/redemption-codes',
             icon: Ticket,
+          },
+          {
+            title: t('Remote boards'),
+            url: '/remote-boards',
+            icon: CircuitBoard,
           },
           {
             title: t('Subscriptions'),
