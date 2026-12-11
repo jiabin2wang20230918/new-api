@@ -1,0 +1,249 @@
+package controller
+
+import (
+	"errors"
+	"net/http"
+	"regexp"
+	"strconv"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/logger"
+	"github.com/QuantumNous/new-api/model"
+	"github.com/QuantumNous/new-api/service"
+
+	"github.com/gin-gonic/gin"
+)
+
+var remoteBoardIDPattern = regexp.MustCompile(`^[A-Za-z0-9._-]{1,64}$`)
+
+// remoteSessionRequest is the terminal client's body. cols, rows and client
+// are accepted for forward compatibility and not used yet.
+type remoteSessionRequest struct {
+	BoardID         string  `json:"board_id"`
+	ResumeSessionID *string `json:"resume_session_id"`
+}
+
+// CreateRemoteSession issues a short-lived gateway ticket for the caller's
+// assigned board (POST /api/remote/sessions).
+func CreateRemoteSession(c *gin.Context) {
+	// Legacy access tokens carry no scopes, so they can never hold
+	// remote:connect even while their transition window keeps them valid.
+	if c.GetBool("use_access_token") && c.GetBool("access_token_legacy") {
+		common.ApiErrorStatus(c, http.StatusForbidden, common.NewMessage("The access token lacks the required permission: {{scope}}", map[string]any{"scope": "remote:connect"}), gin.H{"code": "ACCESS_TOKEN_SCOPE_DENIED"})
+		return
+	}
+	var req remoteSessionRequest
+	if err := common.DecodeJson(http.MaxBytesReader(c.Writer, c.Request.Body, 1<<16), &req); err != nil {
+		remoteSessionError(c, http.StatusBadRequest, "REMOTE_SESSION_BAD_REQUEST", "Invalid request body")
+		return
+	}
+	issue := service.RemoteSessionRequest{
+		UserID:  c.GetInt("id"),
+		BoardID: req.BoardID,
+	}
+	if c.GetBool("use_access_token") {
+		issue.AccessTokenID = c.GetInt("access_token_id")
+	}
+	if req.ResumeSessionID != nil {
+		issue.ResumeSessionID = *req.ResumeSessionID
+	}
+	grant, err := service.IssueRemoteSession(issue)
+	switch {
+	case err == nil:
+	case errors.Is(err, service.ErrRemoteTicketNotConfigured):
+		remoteSessionError(c, http.StatusServiceUnavailable, "REMOTE_TICKET_NOT_CONFIGURED", "Remote sessions are not available right now")
+		return
+	case errors.Is(err, model.ErrRemoteAssignmentNotFound):
+		remoteSessionError(c, http.StatusForbidden, "REMOTE_BOARD_NOT_ASSIGNED", "No remote board is assigned to this account")
+		return
+	case errors.Is(err, service.ErrRemoteBoardMismatch):
+		remoteSessionError(c, http.StatusForbidden, "REMOTE_BOARD_MISMATCH", "The requested board is not assigned to this account")
+		return
+	case errors.Is(err, model.ErrRemoteBoardDisabled):
+		remoteSessionError(c, http.StatusForbidden, "REMOTE_BOARD_DISABLED", "The assigned remote board is disabled")
+		return
+	case errors.Is(err, model.ErrRemoteSessionNotFound):
+		remoteSessionError(c, http.StatusForbidden, "REMOTE_SESSION_NOT_FOUND", "Remote session not found")
+		return
+	default:
+		logger.LogError(c.Request.Context(), common.LogText("remote session ticket issuance failed (user_id=%d): %v", issue.UserID, err))
+		remoteSessionError(c, http.StatusInternalServerError, "REMOTE_SESSION_INTERNAL_ERROR", "Database error, please contact the administrator")
+		return
+	}
+	logger.LogInfo(c.Request.Context(), common.LogText("remote session ticket issued (user_id=%d, board=%s, sid=%s, mode=%s, jti=%s)", issue.UserID, grant.BoardID, grant.SessionID, grant.Mode, grant.JTI))
+	common.ApiSuccess(c, grant)
+}
+
+func remoteSessionError(c *gin.Context, status int, code string, key string) {
+	common.ApiErrorStatus(c, status, common.NewMessage(key), gin.H{"code": code})
+}
+
+type remoteBoardRequest struct {
+	BoardID         string `json:"board_id"`
+	Name            string `json:"name"`
+	Status          int    `json:"status"`
+	Remark          string `json:"remark"`
+	DevicePublicKey string `json:"device_public_key"`
+}
+
+// normalize trims the fields and validates them; it returns the message key
+// of the first problem.
+func (req *remoteBoardRequest) normalize() string {
+	req.Name = strings.TrimSpace(req.Name)
+	req.Remark = strings.TrimSpace(req.Remark)
+	req.DevicePublicKey = strings.TrimSpace(req.DevicePublicKey)
+	if req.Status == 0 {
+		req.Status = model.RemoteBoardStatusActive
+	}
+	if n := utf8.RuneCountInString(req.Name); n == 0 || n > 64 {
+		return "Board name length must be between 1-64"
+	}
+	if req.Status != model.RemoteBoardStatusActive && req.Status != model.RemoteBoardStatusDisabled {
+		return "Invalid board status"
+	}
+	if utf8.RuneCountInString(req.Remark) > 255 {
+		return "Board remark must be at most 255 characters"
+	}
+	if len(req.DevicePublicKey) > 64 {
+		return "Board device public key must be at most 64 characters"
+	}
+	return ""
+}
+
+func AdminListRemoteBoards(c *gin.Context) {
+	pageInfo := common.GetPageQuery(c)
+	boards, total, err := model.ListRemoteBoards(c.Query("keyword"), pageInfo.GetStartIdx(), pageInfo.GetPageSize())
+	if err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	pageInfo.SetTotal(int(total))
+	pageInfo.SetItems(boards)
+	common.ApiSuccess(c, pageInfo)
+}
+
+func AdminCreateRemoteBoard(c *gin.Context) {
+	var req remoteBoardRequest
+	if err := common.DecodeJson(c.Request.Body, &req); err != nil {
+		common.ApiErrorT(c, "Invalid request body")
+		return
+	}
+	req.BoardID = strings.TrimSpace(req.BoardID)
+	if !remoteBoardIDPattern.MatchString(req.BoardID) {
+		common.ApiErrorT(c, "Board ID must be 1-64 letters, digits, dots, underscores or hyphens")
+		return
+	}
+	if problem := req.normalize(); problem != "" {
+		common.ApiErrorT(c, problem)
+		return
+	}
+	board := &model.RemoteBoard{BoardId: req.BoardID, Name: req.Name, Status: req.Status, Remark: req.Remark, DevicePublicKey: req.DevicePublicKey}
+	if err := model.CreateRemoteBoard(board); err != nil {
+		remoteAdminError(c, err)
+		return
+	}
+	common.ApiSuccess(c, board)
+}
+
+func AdminUpdateRemoteBoard(c *gin.Context) {
+	var req remoteBoardRequest
+	if err := common.DecodeJson(c.Request.Body, &req); err != nil {
+		common.ApiErrorT(c, "Invalid request body")
+		return
+	}
+	if problem := req.normalize(); problem != "" {
+		common.ApiErrorT(c, problem)
+		return
+	}
+	board, err := model.UpdateRemoteBoard(c.Param("board_id"), model.RemoteBoardUpdate{
+		Name: req.Name, Status: req.Status, Remark: req.Remark, DevicePublicKey: req.DevicePublicKey,
+	})
+	if err != nil {
+		remoteAdminError(c, err)
+		return
+	}
+	common.ApiSuccess(c, board)
+}
+
+func AdminListRemoteBoardAssignments(c *gin.Context) {
+	userID, _ := strconv.Atoi(c.Query("user_id"))
+	assignments, err := model.ListRemoteBoardAssignments(userID, strings.TrimSpace(c.Query("board_id")))
+	if err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	common.ApiSuccess(c, assignments)
+}
+
+func AdminAssignRemoteBoard(c *gin.Context) {
+	var req struct {
+		UserID  int    `json:"user_id"`
+		BoardID string `json:"board_id"`
+	}
+	if err := common.DecodeJson(c.Request.Body, &req); err != nil || req.UserID <= 0 || strings.TrimSpace(req.BoardID) == "" {
+		common.ApiErrorT(c, "Invalid request body")
+		return
+	}
+	assignment, err := model.AssignRemoteBoard(req.UserID, strings.TrimSpace(req.BoardID), c.GetInt("id"))
+	if err != nil {
+		remoteAdminError(c, err)
+		return
+	}
+	logger.LogInfo(c.Request.Context(), common.LogText("remote board assigned (board=%s, user_id=%d, by=%d)", assignment.BoardId, assignment.UserId, assignment.AssignedBy))
+	common.ApiSuccess(c, assignment)
+}
+
+func AdminUnassignRemoteBoard(c *gin.Context) {
+	userID, err := strconv.Atoi(c.Param("user_id"))
+	if err != nil || userID <= 0 {
+		common.ApiErrorT(c, "Invalid request body")
+		return
+	}
+	if err := model.UnassignRemoteBoard(userID); err != nil {
+		remoteAdminError(c, err)
+		return
+	}
+	logger.LogInfo(c.Request.Context(), common.LogText("remote board unassigned (user_id=%d, by=%d)", userID, c.GetInt("id")))
+	common.ApiSuccess(c, nil)
+}
+
+func AdminListRemoteSessions(c *gin.Context) {
+	pageInfo := common.GetPageQuery(c)
+	userID, _ := strconv.Atoi(c.Query("user_id"))
+	sessions, total, err := model.ListRemoteSessions(userID, strings.TrimSpace(c.Query("board_id")), pageInfo.GetStartIdx(), pageInfo.GetPageSize())
+	if err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	pageInfo.SetTotal(int(total))
+	pageInfo.SetItems(sessions)
+	common.ApiSuccess(c, pageInfo)
+}
+
+// AdminGetRemoteTicketKey returns the issuer's public settings, including the
+// public key the gateway verifies tickets with. The private key never leaves
+// the server.
+func AdminGetRemoteTicketKey(c *gin.Context) {
+	common.ApiSuccess(c, service.GetRemoteTicketPublicInfo())
+}
+
+func remoteAdminError(c *gin.Context, err error) {
+	keys := map[error]string{
+		model.ErrRemoteBoardNotFound:        "Remote board not found",
+		model.ErrRemoteBoardExists:          "Board ID already exists",
+		model.ErrRemoteBoardDisabled:        "The remote board is disabled",
+		model.ErrRemoteBoardAssigned:        "The remote board is already assigned to another user",
+		model.ErrRemoteUserAssigned:         "The user already has a remote board; unassign it first",
+		model.ErrRemoteAssignmentNotFound:   "The user has no remote board assignment",
+		model.ErrRemoteAssignmentUserAbsent: "User not found",
+	}
+	for target, key := range keys {
+		if errors.Is(err, target) {
+			common.ApiErrorT(c, key)
+			return
+		}
+	}
+	common.ApiError(c, err)
+}

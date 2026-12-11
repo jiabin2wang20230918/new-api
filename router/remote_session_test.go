@@ -1,0 +1,249 @@
+package router
+
+import (
+	"bytes"
+	"crypto/ed25519"
+	"crypto/rand"
+	"encoding/base64"
+	"net/http"
+	"net/http/httptest"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/model"
+	"github.com/QuantumNous/new-api/pkg/remoteticket"
+	"github.com/QuantumNous/new-api/service"
+	"github.com/gin-gonic/gin"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+type remoteTestEnv struct {
+	t      *testing.T
+	engine *gin.Engine
+	pub    ed25519.PublicKey
+}
+
+type remoteTestResponse struct {
+	Status  int
+	Success bool           `json:"success"`
+	Message string         `json:"message"`
+	Code    string         `json:"code"`
+	Data    map[string]any `json:"-"`
+	RawData any            `json:"data"`
+}
+
+func newRemoteTestEnv(t *testing.T) *remoteTestEnv {
+	t.Helper()
+	setupRelayRouterTestDB(t)
+	require.NoError(t, model.DB.AutoMigrate(&model.UserAccessToken{}, &model.AuditLog{}, &model.RemoteBoard{}, &model.RemoteBoardAssignment{}, &model.RemoteSession{}))
+	pub, priv, err := ed25519.GenerateKey(rand.Reader)
+	require.NoError(t, err)
+	service.SetRemoteTicketConfig(&service.RemoteTicketConfig{
+		PrivateKey: priv, Issuer: "tokenlink", Audience: "tl-sessiongw", GatewayURL: "wss://gateway.test/rt/v1/client", TTL: 30 * time.Second,
+	})
+	t.Cleanup(func() { service.SetRemoteTicketConfig(nil) })
+	engine := gin.New()
+	SetApiRouter(engine)
+	return &remoteTestEnv{t: t, engine: engine, pub: pub}
+}
+
+// user creates a user and returns its id and an access token with scopes.
+func (env *remoteTestEnv) user(name string, role int, scopes ...string) (int, string) {
+	env.t.Helper()
+	user := model.User{Username: name, AffCode: name, Role: role, Group: "default", Status: common.UserStatusEnabled}
+	require.NoError(env.t, model.DB.Create(&user).Error)
+	suffix, err := common.GenerateRandomCharsKey(43)
+	require.NoError(env.t, err)
+	raw := model.AccessTokenPrefix + suffix
+	token := model.UserAccessToken{Name: name, TokenHash: model.AccessTokenFingerprint(raw), TokenHint: model.AccessTokenHint(raw)}
+	require.NoError(env.t, token.SetScopes(scopes))
+	require.NoError(env.t, model.CreateUserAccessToken(user.Id, &token, service.AccessTokenMaxPerUser))
+	return user.Id, raw
+}
+
+func (env *remoteTestEnv) do(method, path, token, body string) remoteTestResponse {
+	env.t.Helper()
+	req := httptest.NewRequest(method, path, bytes.NewBufferString(body))
+	req.Header.Set("Content-Type", "application/json")
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	recorder := httptest.NewRecorder()
+	env.engine.ServeHTTP(recorder, req)
+	resp := remoteTestResponse{Status: recorder.Code}
+	require.NoError(env.t, common.Unmarshal(recorder.Body.Bytes(), &resp), recorder.Body.String())
+	resp.Data, _ = resp.RawData.(map[string]any)
+	return resp
+}
+
+// verifyTicket checks the signature with the public key the admin API exports
+// and returns the claims, mirroring what the gateway does.
+func (env *remoteTestEnv) verifyTicket(ticket string) remoteticket.Claims {
+	env.t.Helper()
+	payload, sigText, ok := strings.Cut(ticket, ".")
+	require.True(env.t, ok)
+	sig, err := base64.RawURLEncoding.DecodeString(sigText)
+	require.NoError(env.t, err)
+	require.True(env.t, ed25519.Verify(env.pub, []byte(payload), sig), "ticket signature must verify")
+	body, err := base64.RawURLEncoding.DecodeString(payload)
+	require.NoError(env.t, err)
+	var claims remoteticket.Claims
+	require.NoError(env.t, common.Unmarshal(body, &claims))
+	return claims
+}
+
+func TestRemoteBoardAdminAndTicketIssuance(t *testing.T) {
+	env := newRemoteTestEnv(t)
+	_, adminToken := env.user("remote-admin", common.RoleAdminUser, "remote_board:read", "remote_board:write")
+	vipID, vipToken := env.user("vip", common.RoleCommonUser, "remote:connect")
+	otherID, otherToken := env.user("other-vip", common.RoleCommonUser, "remote:connect")
+	_, noScopeToken := env.user("no-scope", common.RoleCommonUser, "profile:read")
+	_, memberAdminScope := env.user("member", common.RoleCommonUser, "remote_board:write")
+
+	// Admin: register boards.
+	resp := env.do(http.MethodPost, "/api/remote/admin/boards", adminToken, `{"board_id":"board-01","name":"Board 01","remark":"rack A"}`)
+	require.True(t, resp.Success, resp.Message)
+	assert.EqualValues(t, model.RemoteBoardStatusActive, resp.Data["status"])
+	require.True(t, env.do(http.MethodPost, "/api/remote/admin/boards", adminToken, `{"board_id":"board-02","name":"Board 02"}`).Success)
+	require.True(t, env.do(http.MethodPost, "/api/remote/admin/boards", adminToken, `{"board_id":"board-03","name":"Board 03","status":2}`).Success)
+	for name, body := range map[string]string{
+		"duplicate id": `{"board_id":"board-01","name":"again"}`,
+		"bad id":       `{"board_id":"bad id/..","name":"x"}`,
+		"empty name":   `{"board_id":"board-09","name":" "}`,
+		"bad status":   `{"board_id":"board-09","name":"x","status":7}`,
+	} {
+		assert.False(t, env.do(http.MethodPost, "/api/remote/admin/boards", adminToken, body).Success, name)
+	}
+	// Non-admins cannot reach the admin API even with the scope string.
+	assert.Equal(t, http.StatusForbidden, env.do(http.MethodPost, "/api/remote/admin/boards", memberAdminScope, `{"board_id":"x","name":"x"}`).Status)
+
+	// Admin: assignments are 1 user : 1 board and only to active boards.
+	assign := func(userID int, board string) remoteTestResponse {
+		return env.do(http.MethodPost, "/api/remote/admin/assignments", adminToken, `{"user_id":`+strconv.Itoa(userID)+`,"board_id":"`+board+`"}`)
+	}
+	require.True(t, assign(vipID, "board-01").Success)
+	assert.False(t, assign(vipID, "board-02").Success, "user already has a board")
+	assert.False(t, assign(otherID, "board-01").Success, "board already taken")
+	assert.False(t, assign(otherID, "board-03").Success, "disabled board")
+	assert.False(t, assign(otherID, "missing").Success, "unknown board")
+	assert.False(t, assign(99999, "board-02").Success, "unknown user")
+	require.True(t, assign(otherID, "board-02").Success)
+
+	list := env.do(http.MethodGet, "/api/remote/admin/boards?keyword=board-01", adminToken, "")
+	require.True(t, list.Success)
+	items := list.Data["items"].([]any)
+	require.Len(t, items, 1)
+	assert.EqualValues(t, vipID, items[0].(map[string]any)["assigned_user_id"])
+	assert.Equal(t, "vip", items[0].(map[string]any)["assigned_username"])
+
+	// Client: authentication and scope.
+	assert.Equal(t, http.StatusUnauthorized, env.do(http.MethodPost, "/api/remote/sessions", "", `{}`).Status)
+	assert.Equal(t, http.StatusUnauthorized, env.do(http.MethodPost, "/api/remote/sessions", "nap_invalid", `{}`).Status)
+	assert.Equal(t, http.StatusForbidden, env.do(http.MethodPost, "/api/remote/sessions", noScopeToken, `{"board_id":"auto"}`).Status)
+
+	// Legacy (unscoped) access tokens are refused even inside their
+	// transition window, where other routes still accept them.
+	require.NoError(t, model.DB.AutoMigrate(&model.Option{}))
+	require.NoError(t, model.EnsureLegacyAccessTokenRetireAt(common.GetTimestamp()))
+	legacyRaw := strings.Repeat("a", 32)
+	require.NoError(t, model.DB.Model(&model.User{}).Where("id = ?", vipID).Update("access_token", legacyRaw).Error)
+	legacy := env.do(http.MethodPost, "/api/remote/sessions", legacyRaw, `{}`)
+	assert.Equal(t, http.StatusForbidden, legacy.Status)
+	assert.Equal(t, "ACCESS_TOKEN_SCOPE_DENIED", legacy.Code)
+	assert.Equal(t, http.StatusOK, env.do(http.MethodGet, "/api/user/self", legacyRaw, "").Status, "legacy token itself must be valid")
+
+	// Client: new session on the assigned board.
+	created := env.do(http.MethodPost, "/api/remote/sessions", vipToken, `{"board_id":"auto","resume_session_id":null,"cols":80,"rows":24,"client":{"os":"linux","ver":"0.1.0"}}`)
+	require.Equal(t, http.StatusOK, created.Status, created.Message)
+	require.True(t, created.Success)
+	sid := created.Data["session_id"].(string)
+	assert.True(t, remoteticket.IsSessionID(sid))
+	assert.Equal(t, "wss://gateway.test/rt/v1/client", created.Data["gateway_url"])
+	assert.EqualValues(t, 30, created.Data["expires_in"])
+	assert.Equal(t, "board-01", created.Data["board_id"])
+	assert.Equal(t, "new", created.Data["mode"])
+	claims := env.verifyTicket(created.Data["ticket"].(string))
+	assert.Equal(t, "tokenlink", claims.Iss)
+	assert.Equal(t, "tl-sessiongw", claims.Aud)
+	assert.Equal(t, strconv.Itoa(vipID), claims.Sub)
+	assert.NotEmpty(t, claims.Tok)
+	assert.Equal(t, "board-01", claims.Board)
+	assert.Equal(t, sid, claims.SID)
+	assert.Equal(t, "new", claims.Mode)
+	assert.Equal(t, "rw", claims.Perm)
+	assert.EqualValues(t, 30, claims.Exp-claims.Iat)
+	assert.NotEmpty(t, claims.Jti)
+
+	// Naming the assigned board explicitly works; any other board is refused.
+	explicit := env.do(http.MethodPost, "/api/remote/sessions", vipToken, `{"board_id":"board-01"}`)
+	require.True(t, explicit.Success)
+	assert.NotEqual(t, sid, explicit.Data["session_id"])
+	forged := env.do(http.MethodPost, "/api/remote/sessions", vipToken, `{"board_id":"board-02"}`)
+	assert.Equal(t, http.StatusForbidden, forged.Status)
+	assert.Equal(t, "REMOTE_BOARD_MISMATCH", forged.Code)
+
+	// Resume: only the owner's own session on the current assignment.
+	attached := env.do(http.MethodPost, "/api/remote/sessions", vipToken, `{"board_id":"auto","resume_session_id":"`+sid+`"}`)
+	require.True(t, attached.Success, attached.Message)
+	assert.Equal(t, sid, attached.Data["session_id"])
+	assert.Equal(t, "attach", attached.Data["mode"])
+	assert.Equal(t, "attach", env.verifyTicket(attached.Data["ticket"].(string)).Mode)
+	for name, tc := range map[string]struct{ token, sid string }{
+		"other user's session": {otherToken, sid},
+		"unknown session":      {vipToken, remoteticket.NewSessionID()},
+		"malformed session":    {vipToken, "../../etc"},
+	} {
+		resp := env.do(http.MethodPost, "/api/remote/sessions", tc.token, `{"resume_session_id":"`+tc.sid+`"}`)
+		assert.Equal(t, http.StatusForbidden, resp.Status, name)
+		assert.Equal(t, "REMOTE_SESSION_NOT_FOUND", resp.Code, name)
+	}
+
+	// Disabling the board stops issuance; re-enabling restores it.
+	require.True(t, env.do(http.MethodPut, "/api/remote/admin/boards/board-01", adminToken, `{"name":"Board 01","status":2}`).Success)
+	disabled := env.do(http.MethodPost, "/api/remote/sessions", vipToken, `{}`)
+	assert.Equal(t, http.StatusForbidden, disabled.Status)
+	assert.Equal(t, "REMOTE_BOARD_DISABLED", disabled.Code)
+	require.True(t, env.do(http.MethodPut, "/api/remote/admin/boards/board-01", adminToken, `{"name":"Board 01","status":1}`).Success)
+	assert.False(t, env.do(http.MethodPut, "/api/remote/admin/boards/missing", adminToken, `{"name":"x"}`).Success)
+
+	// Unassigning stops issuance, and re-assigning the same board does not
+	// revive sessions created under the old assignment.
+	assert.Equal(t, http.StatusOK, env.do(http.MethodDelete, "/api/remote/admin/assignments/"+strconv.Itoa(vipID), adminToken, "").Status)
+	assert.False(t, env.do(http.MethodDelete, "/api/remote/admin/assignments/"+strconv.Itoa(vipID), adminToken, "").Success)
+	unassigned := env.do(http.MethodPost, "/api/remote/sessions", vipToken, `{}`)
+	assert.Equal(t, http.StatusForbidden, unassigned.Status)
+	assert.Equal(t, "REMOTE_BOARD_NOT_ASSIGNED", unassigned.Code)
+	require.True(t, assign(vipID, "board-01").Success)
+	revived := env.do(http.MethodPost, "/api/remote/sessions", vipToken, `{"resume_session_id":"`+sid+`"}`)
+	assert.Equal(t, http.StatusForbidden, revived.Status)
+	assert.Equal(t, "REMOTE_SESSION_NOT_FOUND", revived.Code)
+
+	assignments := env.do(http.MethodGet, "/api/remote/admin/assignments?user_id="+strconv.Itoa(vipID), adminToken, "")
+	require.True(t, assignments.Success)
+	require.Len(t, assignments.RawData, 1)
+	assert.Equal(t, "vip", assignments.RawData.([]any)[0].(map[string]any)["username"])
+	sessions := env.do(http.MethodGet, "/api/remote/admin/sessions?user_id="+strconv.Itoa(vipID), adminToken, "")
+	require.True(t, sessions.Success)
+	assert.EqualValues(t, 2, sessions.Data["total"])
+
+	// The admin key endpoint exports the matching public key only.
+	key := env.do(http.MethodGet, "/api/remote/admin/ticket-key", adminToken, "")
+	require.True(t, key.Success)
+	assert.Equal(t, true, key.Data["configured"])
+	assert.Equal(t, base64.StdEncoding.EncodeToString(env.pub), key.Data["public_key"])
+
+	// Without a signing key, issuance fails closed with 503.
+	service.SetRemoteTicketConfig(&service.RemoteTicketConfig{GatewayURL: "wss://gateway.test/rt/v1/client"})
+	unconfigured := env.do(http.MethodPost, "/api/remote/sessions", vipToken, `{}`)
+	assert.Equal(t, http.StatusServiceUnavailable, unconfigured.Status)
+	assert.Equal(t, "REMOTE_TICKET_NOT_CONFIGURED", unconfigured.Code)
+	assert.Equal(t, false, env.do(http.MethodGet, "/api/remote/admin/ticket-key", adminToken, "").Data["configured"])
+
+	// Malformed body.
+	service.SetRemoteTicketConfig(&service.RemoteTicketConfig{PrivateKey: ed25519.NewKeyFromSeed(make([]byte, 32)), GatewayURL: "wss://x"})
+	assert.Equal(t, http.StatusBadRequest, env.do(http.MethodPost, "/api/remote/sessions", vipToken, `{"board_id":`).Status)
+}

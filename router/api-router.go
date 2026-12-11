@@ -315,6 +315,24 @@ func SetApiRouter(router *gin.Engine) {
 			}
 		}
 
+		remoteRoute := apiRouter.Group("/remote")
+		remoteRoute.Use(middleware.DisableCache())
+		{
+			remoteRoute.POST("/sessions", middleware.UserAuth(), controller.CreateRemoteSession)
+			remoteAdminRoute := remoteRoute.Group("/admin")
+			remoteAdminRoute.Use(middleware.AdminAuth())
+			{
+				remoteAdminRoute.GET("/boards", controller.AdminListRemoteBoards)
+				remoteAdminRoute.POST("/boards", controller.AdminCreateRemoteBoard)
+				remoteAdminRoute.PUT("/boards/:board_id", controller.AdminUpdateRemoteBoard)
+				remoteAdminRoute.GET("/assignments", controller.AdminListRemoteBoardAssignments)
+				remoteAdminRoute.POST("/assignments", controller.AdminAssignRemoteBoard)
+				remoteAdminRoute.DELETE("/assignments/:user_id", controller.AdminUnassignRemoteBoard)
+				remoteAdminRoute.GET("/sessions", controller.AdminListRemoteSessions)
+				remoteAdminRoute.GET("/ticket-key", controller.AdminGetRemoteTicketKey)
+			}
+		}
+
 		redemptionRoute := apiRouter.Group("/redemption")
 		redemptionRoute.Use(middleware.AdminAuth())
 		{

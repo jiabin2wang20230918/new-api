@@ -18,6 +18,7 @@ const (
 	AccessTokenMaxPerUser        = 20
 	AccessTokenDefaultExpiryDays = 30
 	accessTokenActionReveal      = "reveal"
+	accessTokenActionConnect     = "connect"
 	accessTokenScopeSeparator    = ":"
 )
 
@@ -73,6 +74,9 @@ var accessTokenStaticResources = []AccessTokenResource{
 		accessTokenView("View Passkey, two-factor, and sign-in binding status."),
 		accessTokenEdit("Includes changes that require security verification, such as password, two-factor settings, and account deletion."),
 	}},
+	{Resource: "remote", LabelKey: "Remote sessions", group: AccessTokenGroupPersonal, minRole: common.RoleCommonUser, Actions: []authz.ActionDefinition{
+		{Action: accessTokenActionConnect, LabelKey: "Connect", DescriptionKey: "Request short-lived tickets to open remote sessions on your assigned board."},
+	}},
 	{Resource: "user", LabelKey: "Users", group: AccessTokenGroupAdmin, minRole: common.RoleAdminUser, Actions: []authz.ActionDefinition{
 		accessTokenView("View users, their sign-in bindings, and permission settings."),
 		accessTokenEdit("Create, edit, disable, and delete users, and reset their security settings."),
@@ -88,6 +92,10 @@ var accessTokenStaticResources = []AccessTokenResource{
 	{Resource: "deployment", LabelKey: "Deployments", group: AccessTokenGroupAdmin, minRole: common.RoleAdminUser, Actions: []authz.ActionDefinition{
 		accessTokenView("View deployments and price estimates."),
 		accessTokenEdit("Create, edit, and delete deployments, and test connections."),
+	}},
+	{Resource: "remote_board", LabelKey: "Remote boards", group: AccessTokenGroupAdmin, minRole: common.RoleAdminUser, Actions: []authz.ActionDefinition{
+		accessTokenView("View remote boards, their assignments, sessions, and the ticket public key."),
+		accessTokenEdit("Register and edit remote boards, and assign or unassign users."),
 	}},
 	{Resource: "log", LabelKey: "Logs", group: AccessTokenGroupAdmin, minRole: common.RoleAdminUser, Actions: []authz.ActionDefinition{
 		accessTokenView("View all users' usage logs, statistics, and tasks."),

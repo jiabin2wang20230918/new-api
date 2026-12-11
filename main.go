@@ -330,6 +330,7 @@ func InitResources() error {
 	ratio_setting.InitRatioSettings()
 
 	service.InitHttpClient()
+	service.InitRemoteTicketConfig()
 
 	// Initialize SQL Database
 	err = model.InitDB()

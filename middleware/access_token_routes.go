@@ -311,6 +311,17 @@ var accessTokenRouteRules = map[string]accessTokenRouteRule{
 	"POST /api/deployments/:id/extend":                  accessTokenScopeRule("deployment:write"),
 	"DELETE /api/deployments/:id":                       accessTokenScopeRule("deployment:write"),
 
+	// router/api-router.go: /api/remote
+	"POST /api/remote/sessions":                     accessTokenScopeRule("remote:connect"),
+	"GET /api/remote/admin/boards":                  accessTokenScopeRule("remote_board:read"),
+	"POST /api/remote/admin/boards":                 accessTokenScopeRule("remote_board:write"),
+	"PUT /api/remote/admin/boards/:board_id":        accessTokenScopeRule("remote_board:write"),
+	"GET /api/remote/admin/assignments":             accessTokenScopeRule("remote_board:read"),
+	"POST /api/remote/admin/assignments":            accessTokenScopeRule("remote_board:write"),
+	"DELETE /api/remote/admin/assignments/:user_id": accessTokenScopeRule("remote_board:write"),
+	"GET /api/remote/admin/sessions":                accessTokenScopeRule("remote_board:read"),
+	"GET /api/remote/admin/ticket-key":              accessTokenScopeRule("remote_board:read"),
+
 	// router/relay-router.go
 	"POST /pg/chat/completions": accessTokenSessionRule,
 }
