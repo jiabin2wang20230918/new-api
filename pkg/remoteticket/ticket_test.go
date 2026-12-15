@@ -67,6 +67,8 @@ func TestSignRejectsClaimsTheGatewayWouldRefuse(t *testing.T) {
 		"bad perm":        func(c *Claims) { c.Perm = "ro" },
 		"exp before iat":  func(c *Claims) { c.Exp = c.Iat },
 		"lifetime > 60 s": func(c *Claims) { c.Exp = c.Iat + 61 },
+		"runtime path":    func(c *Claims) { c.Runtime = "/root/.local/bin/agy" },
+		"runtime unknown": func(c *Claims) { c.Runtime = "bash" },
 	} {
 		t.Run(name, func(t *testing.T) {
 			c := valid
@@ -133,7 +135,7 @@ func verifyLikeGateway(pub ed25519.PublicKey, tok, issuer, audience string) (*Cl
 		return nil, err
 	}
 	if c.Iss != issuer || (audience != "" && c.Aud != audience) || c.Sub == "" || c.Board == "" || c.SID == "" || c.Jti == "" ||
-		(c.Mode != ModeNew && c.Mode != ModeAttach) || c.Perm != PermRW || c.Exp <= c.Iat || c.Exp-c.Iat > int64(MaxLifetime.Seconds()) {
+		(c.Mode != ModeNew && c.Mode != ModeAttach) || c.Perm != PermRW || !ValidRuntime(c.Runtime) || c.Exp <= c.Iat || c.Exp-c.Iat > int64(MaxLifetime.Seconds()) {
 		return nil, ErrInvalidClaims
 	}
 	return &c, nil

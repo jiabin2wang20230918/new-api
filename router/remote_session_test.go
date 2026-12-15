@@ -186,6 +186,32 @@ func TestRemoteBoardAdminAndTicketIssuance(t *testing.T) {
 	assert.Equal(t, http.StatusForbidden, forged.Status)
 	assert.Equal(t, "REMOTE_BOARD_MISMATCH", forged.Code)
 
+	// Runtime: Claude is the default and keeps the old ticket shape (no
+	// runtime claim); agy is opt-in per new session; only allowlisted ids,
+	// never paths, are accepted.
+	assert.Equal(t, "claude", created.Data["runtime"])
+	assert.Empty(t, claims.Runtime)
+	explicitClaude := env.do(http.MethodPost, "/api/remote/sessions", vipToken, `{"runtime":"claude"}`)
+	require.True(t, explicitClaude.Success, explicitClaude.Message)
+	assert.Equal(t, "claude", explicitClaude.Data["runtime"])
+	assert.Empty(t, env.verifyTicket(explicitClaude.Data["ticket"].(string)).Runtime)
+	agy := env.do(http.MethodPost, "/api/remote/sessions", vipToken, `{"board_id":"auto","runtime":"agy"}`)
+	require.True(t, agy.Success, agy.Message)
+	assert.Equal(t, "agy", agy.Data["runtime"])
+	agyClaims := env.verifyTicket(agy.Data["ticket"].(string))
+	assert.Equal(t, "agy", agyClaims.Runtime)
+	assert.Equal(t, "new", agyClaims.Mode)
+	for _, bad := range []string{`"/root/.local/bin/agy"`, `"bash"`, `"AGY"`, `1`} {
+		resp := env.do(http.MethodPost, "/api/remote/sessions", vipToken, `{"runtime":`+bad+`}`)
+		assert.Equal(t, http.StatusBadRequest, resp.Status, bad)
+	}
+	// Resuming ignores runtime: attach reaches the program already running.
+	agyResume := env.do(http.MethodPost, "/api/remote/sessions", vipToken, `{"resume_session_id":"`+agy.Data["session_id"].(string)+`","runtime":"claude"}`)
+	require.True(t, agyResume.Success, agyResume.Message)
+	assert.Equal(t, "attach", agyResume.Data["mode"])
+	assert.Nil(t, agyResume.Data["runtime"])
+	assert.Empty(t, env.verifyTicket(agyResume.Data["ticket"].(string)).Runtime)
+
 	// Resume: only the owner's own session on the current assignment.
 	attached := env.do(http.MethodPost, "/api/remote/sessions", vipToken, `{"board_id":"auto","resume_session_id":"`+sid+`"}`)
 	require.True(t, attached.Success, attached.Message)
@@ -228,7 +254,7 @@ func TestRemoteBoardAdminAndTicketIssuance(t *testing.T) {
 	assert.Equal(t, "vip", assignments.RawData.([]any)[0].(map[string]any)["username"])
 	sessions := env.do(http.MethodGet, "/api/remote/admin/sessions?user_id="+strconv.Itoa(vipID), adminToken, "")
 	require.True(t, sessions.Success)
-	assert.EqualValues(t, 2, sessions.Data["total"])
+	assert.EqualValues(t, 4, sessions.Data["total"]) // default, explicit board, explicit claude, agy
 
 	// The admin key endpoint exports the matching public key only.
 	key := env.do(http.MethodGet, "/api/remote/admin/ticket-key", adminToken, "")

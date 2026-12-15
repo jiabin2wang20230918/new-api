@@ -19,10 +19,12 @@ import (
 var remoteBoardIDPattern = regexp.MustCompile(`^[A-Za-z0-9._-]{1,64}$`)
 
 // remoteSessionRequest is the terminal client's body. cols, rows and client
-// are accepted for forward compatibility and not used yet.
+// are accepted for forward compatibility and not used yet. runtime is an
+// allowlisted id ("claude" | "agy"; absent = claude), never a path.
 type remoteSessionRequest struct {
 	BoardID         string  `json:"board_id"`
 	ResumeSessionID *string `json:"resume_session_id"`
+	Runtime         string  `json:"runtime"`
 }
 
 // CreateRemoteSession issues a short-lived gateway ticket for the caller's
@@ -42,6 +44,7 @@ func CreateRemoteSession(c *gin.Context) {
 	issue := service.RemoteSessionRequest{
 		UserID:  c.GetInt("id"),
 		BoardID: req.BoardID,
+		Runtime: req.Runtime,
 	}
 	if c.GetBool("use_access_token") {
 		issue.AccessTokenID = c.GetInt("access_token_id")
@@ -52,6 +55,9 @@ func CreateRemoteSession(c *gin.Context) {
 	grant, err := service.IssueRemoteSession(issue)
 	switch {
 	case err == nil:
+	case errors.Is(err, service.ErrRemoteRuntimeInvalid):
+		remoteSessionError(c, http.StatusBadRequest, "REMOTE_SESSION_RUNTIME_INVALID", "Invalid request body")
+		return
 	case errors.Is(err, service.ErrRemoteTicketNotConfigured):
 		remoteSessionError(c, http.StatusServiceUnavailable, "REMOTE_TICKET_NOT_CONFIGURED", "Remote sessions are not available right now")
 		return
@@ -72,7 +78,7 @@ func CreateRemoteSession(c *gin.Context) {
 		remoteSessionError(c, http.StatusInternalServerError, "REMOTE_SESSION_INTERNAL_ERROR", "Database error, please contact the administrator")
 		return
 	}
-	logger.LogInfo(c.Request.Context(), common.LogText("remote session ticket issued (user_id=%d, board=%s, sid=%s, mode=%s, jti=%s)", issue.UserID, grant.BoardID, grant.SessionID, grant.Mode, grant.JTI))
+	logger.LogInfo(c.Request.Context(), common.LogText("remote session ticket issued (user_id=%d, board=%s, sid=%s, mode=%s, runtime=%s, jti=%s)", issue.UserID, grant.BoardID, grant.SessionID, grant.Mode, grant.Runtime, grant.JTI))
 	common.ApiSuccess(c, grant)
 }
 

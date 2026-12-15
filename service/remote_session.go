@@ -32,6 +32,7 @@ const (
 var (
 	ErrRemoteTicketNotConfigured = errors.New("remote session tickets are not configured")
 	ErrRemoteBoardMismatch       = errors.New("requested board is not assigned to this user")
+	ErrRemoteRuntimeInvalid      = errors.New("unknown remote session runtime")
 )
 
 // RemoteTicketConfig is the issuer configuration. A nil PrivateKey or empty
@@ -126,12 +127,16 @@ func GetRemoteTicketPublicInfo() RemoteTicketPublicInfo {
 }
 
 // RemoteSessionRequest is a ticket request from an authenticated user.
-// BoardID "" or "auto" selects the user's assigned board.
+// BoardID "" or "auto" selects the user's assigned board. Runtime picks the
+// program for a new session from the allowlist (remoteticket.ValidRuntime;
+// "" = Claude); it is ignored when resuming, which reattaches to whatever
+// program the session already runs.
 type RemoteSessionRequest struct {
 	UserID          int
 	AccessTokenID   int
 	BoardID         string
 	ResumeSessionID string
+	Runtime         string
 }
 
 // RemoteSessionGrant is what the client needs to open the gateway connection.
@@ -142,7 +147,10 @@ type RemoteSessionGrant struct {
 	ExpiresIn  int    `json:"expires_in"`
 	BoardID    string `json:"board_id"`
 	Mode       string `json:"mode"`
-	JTI        string `json:"-"`
+	// Runtime is the program a new session starts ("claude" or "agy");
+	// empty for resumed sessions.
+	Runtime string `json:"runtime,omitempty"`
+	JTI     string `json:"-"`
 }
 
 // IssueRemoteSession checks the user's board assignment and session ownership
@@ -152,6 +160,9 @@ func IssueRemoteSession(req RemoteSessionRequest) (*RemoteSessionGrant, error) {
 	cfg := remoteTicketConfig.Load()
 	if cfg == nil || cfg.PrivateKey == nil || cfg.GatewayURL == "" {
 		return nil, ErrRemoteTicketNotConfigured
+	}
+	if !remoteticket.ValidRuntime(req.Runtime) {
+		return nil, ErrRemoteRuntimeInvalid
 	}
 	assignment, err := model.GetRemoteBoardAssignmentByUser(req.UserID)
 	if err != nil {
@@ -221,6 +232,16 @@ func IssueRemoteSession(req RemoteSessionRequest) (*RemoteSessionGrant, error) {
 	if req.AccessTokenID > 0 {
 		claims.Tok = strconv.Itoa(req.AccessTokenID)
 	}
+	grantRuntime := ""
+	if mode == remoteticket.ModeNew {
+		// Claude stays the default and keeps the old ticket shape (no claim),
+		// so gateways and board agents that predate runtimes are unaffected.
+		grantRuntime = remoteticket.RuntimeClaude
+		if req.Runtime != "" && req.Runtime != remoteticket.RuntimeClaude {
+			claims.Runtime = req.Runtime
+			grantRuntime = req.Runtime
+		}
+	}
 	ticket, err := remoteticket.Sign(cfg.PrivateKey, claims)
 	if err != nil {
 		return nil, err
@@ -232,6 +253,7 @@ func IssueRemoteSession(req RemoteSessionRequest) (*RemoteSessionGrant, error) {
 		ExpiresIn:  int(cfg.TTL / time.Second),
 		BoardID:    board.BoardId,
 		Mode:       mode,
+		Runtime:    grantRuntime,
 		JTI:        claims.Jti,
 	}, nil
 }

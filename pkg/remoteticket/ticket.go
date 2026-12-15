@@ -32,6 +32,20 @@ const (
 	sessionIDPrefix = "rs_"
 )
 
+// Runtime ids select the program a new remote terminal runs. Only the id
+// travels in the ticket; each board maps it to a local executable, so a
+// client can never name a path. An empty runtime means RuntimeClaude and is
+// omitted from the ticket, keeping old-shape tickets byte-identical.
+const (
+	RuntimeClaude = "claude"
+	RuntimeAgy    = "agy"
+)
+
+// ValidRuntime reports whether rt is an allowlisted runtime id ("" = default).
+func ValidRuntime(rt string) bool {
+	return rt == "" || rt == RuntimeClaude || rt == RuntimeAgy
+}
+
 // Claims carried by a ticket. Field order and tags match the gateway.
 type Claims struct {
 	Iss   string `json:"iss"`
@@ -45,6 +59,9 @@ type Claims struct {
 	Iat   int64  `json:"iat"`
 	Exp   int64  `json:"exp"`
 	Jti   string `json:"jti"`
+	// Runtime is set only for new sessions that chose a runtime; gateways
+	// that predate it ignore the claim and run Claude.
+	Runtime string `json:"runtime,omitempty"`
 }
 
 var (
@@ -90,7 +107,7 @@ func Sign(priv ed25519.PrivateKey, c Claims) (string, error) {
 		return "", ErrInvalidKey
 	}
 	if c.Sub == "" || c.Board == "" || c.SID == "" || c.Jti == "" ||
-		(c.Mode != ModeNew && c.Mode != ModeAttach) || c.Perm != PermRW ||
+		(c.Mode != ModeNew && c.Mode != ModeAttach) || c.Perm != PermRW || !ValidRuntime(c.Runtime) ||
 		c.Exp <= c.Iat || time.Duration(c.Exp-c.Iat)*time.Second > MaxLifetime {
 		return "", ErrInvalidClaims
 	}
