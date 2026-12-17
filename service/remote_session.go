@@ -23,6 +23,8 @@ import (
 //	REMOTE_TICKET_AUDIENCE          aud claim, default "tl-sessiongw"
 //	REMOTE_GATEWAY_URL              client websocket URL returned to clients, e.g. wss://tokenlink.one/rt/v1/client
 //	REMOTE_TICKET_TTL_SECONDS       ticket lifetime, 1-60, default 60
+//	REMOTE_GATEWAY_INTERNAL_URL     gateway internal API base URL (token-delete notification, see remote_gateway_notify.go)
+//	REMOTE_GATEWAY_INTERNAL_SECRET  bearer secret of the gateway internal API
 const (
 	RemoteTicketDefaultIssuer   = "tokenlink"
 	RemoteTicketDefaultAudience = "tl-sessiongw"

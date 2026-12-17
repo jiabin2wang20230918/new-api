@@ -331,6 +331,7 @@ func InitResources() error {
 
 	service.InitHttpClient()
 	service.InitRemoteTicketConfig()
+	service.InitRemoteGatewayInternalConfig()
 
 	// Initialize SQL Database
 	err = model.InitDB()

@@ -279,8 +279,78 @@ func TestSecurityEnrollmentAccessTokenMethodPolicy(t *testing.T) {
 	}
 }
 
+type remoteGatewayRevokeCall struct {
+	Auth string
+	Body string
+}
+
+// startRemoteGatewayStub serves the gateway internal API and records every
+// POST /internal/revoke. status answers each call in turn (the last repeats).
+func startRemoteGatewayStub(t *testing.T, status ...int) (*service.RemoteGatewayInternalConfig, chan remoteGatewayRevokeCall) {
+	t.Helper()
+	calls := make(chan remoteGatewayRevokeCall, 16)
+	n := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Path != "/internal/revoke" {
+			http.NotFound(w, r)
+			return
+		}
+		var body bytes.Buffer
+		_, _ = body.ReadFrom(r.Body)
+		calls <- remoteGatewayRevokeCall{Auth: r.Header.Get("Authorization"), Body: body.String()}
+		code := http.StatusOK
+		if len(status) > 0 {
+			code = status[min(n, len(status)-1)]
+		}
+		n++
+		w.WriteHeader(code)
+	}))
+	t.Cleanup(server.Close)
+	cfg := &service.RemoteGatewayInternalConfig{URL: server.URL + "/", Secret: "gw-test-secret", Backoff: time.Millisecond}
+	service.SetRemoteGatewayInternalConfig(cfg)
+	t.Cleanup(func() { service.SetRemoteGatewayInternalConfig(nil) })
+	return cfg, calls
+}
+
+// Delivery posts ONLY {"tok":"<id>"} with the bearer secret, retries 5xx and
+// transport errors, and gives up at once on 4xx.
+func TestRemoteGatewayAccessTokenDeletedDelivery(t *testing.T) {
+	cases := []struct {
+		name    string
+		status  []int
+		wantErr bool
+		calls   int
+	}{
+		{"ok", []int{http.StatusOK}, false, 1},
+		{"retries 5xx", []int{http.StatusBadGateway, http.StatusOK}, false, 2},
+		{"gives up after attempts", []int{http.StatusServiceUnavailable}, true, 3},
+		{"no retry on 4xx", []int{http.StatusUnauthorized}, true, 1},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg, calls := startRemoteGatewayStub(t, tc.status...)
+			err := service.DeliverRemoteAccessTokenDeleted(context.Background(), cfg, 42)
+			if tc.wantErr {
+				require.Error(t, err)
+			} else {
+				require.NoError(t, err)
+			}
+			require.Len(t, calls, tc.calls)
+			call := <-calls
+			assert.Equal(t, "Bearer gw-test-secret", call.Auth)
+			assert.JSONEq(t, `{"tok":"42"}`, call.Body)
+		})
+	}
+
+	// Not configured: nothing is sent and nothing fails.
+	service.SetRemoteGatewayInternalConfig(&service.RemoteGatewayInternalConfig{URL: "http://127.0.0.1:1"})
+	t.Cleanup(func() { service.SetRemoteGatewayInternalConfig(nil) })
+	service.NotifyRemoteAccessTokenDeleted(42)
+}
+
 func TestSecurityEnrollmentAccessTokenLifecycleConsumesProofs(t *testing.T) {
 	user, identity := setupSecurityEnrollmentTest(t)
+	_, gatewayCalls := startRemoteGatewayStub(t)
 	require.NoError(t, model.DB.Model(user).Update("access_token", "previous-token").Error)
 	createBody := `{"name":"ci","scopes":["profile:read"],"expires_at":0}`
 	var created []string
@@ -323,6 +393,16 @@ func TestSecurityEnrollmentAccessTokenLifecycleConsumesProofs(t *testing.T) {
 	var body securityEnrollmentResponse
 	require.NoError(t, common.Unmarshal(response.Body.Bytes(), &body))
 	require.True(t, body.Success, body.Message)
+	// Deleting the token tells the remote gateway to delete the files
+	// uploaded with it: tok only (the ticket's tok claim), never sub.
+	select {
+	case call := <-gatewayCalls:
+		assert.Equal(t, "Bearer gw-test-secret", call.Auth)
+		assert.JSONEq(t, fmt.Sprintf(`{"tok":%q}`, strconv.Itoa(first.Id)), call.Body)
+	case <-time.After(5 * time.Second):
+		t.Fatal("remote gateway was not notified of the deleted access token")
+	}
+	assert.Empty(t, gatewayCalls, "only the deleted token is reported; the rejected delete sent nothing")
 	deleted, err := model.FindUserAccessTokenByHash(first.TokenHash)
 	require.NoError(t, err)
 	assert.Nil(t, deleted)

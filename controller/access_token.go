@@ -300,6 +300,9 @@ func DeleteAccessToken(c *gin.Context) {
 		return
 	}
 	recordUserSecurityAudit(c, identity.UserID, "access_token.revoke", map[string]any{"token_id": token.Id, "name": token.Name, "token_ref": token.TokenHash})
+	// The token is gone: the remote boards delete the files uploaded with it.
+	// Best effort, in the background; it never fails the delete.
+	service.NotifyRemoteAccessTokenDeleted(token.Id)
 	common.ApiSuccess(c, nil)
 }
 
