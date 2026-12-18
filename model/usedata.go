@@ -105,15 +105,25 @@ func LogQuotaData(params QuotaDataLogParams) {
 	logQuotaDataCache(quotaData)
 }
 
+// saveQuotaDataRunLock serializes saves: two overlapping runs could both
+// miss the same row and insert it twice.
+var saveQuotaDataRunLock sync.Mutex
+
 func SaveQuotaDataCache() {
+	saveQuotaDataRunLock.Lock()
+	defer saveQuotaDataRunLock.Unlock()
+	// Swap the map under the lock and write outside it, so finishing
+	// requests (LogQuotaData) never wait on the database.
 	CacheQuotaDataLock.Lock()
-	defer CacheQuotaDataLock.Unlock()
-	size := len(CacheQuotaData)
+	pending := CacheQuotaData
+	CacheQuotaData = make(map[string]*QuotaData)
+	CacheQuotaDataLock.Unlock()
+	size := len(pending)
 	// 如果缓存中有数据，就保存到数据库中
 	// 1. 先查询数据库中是否有数据
 	// 2. 如果有数据，就更新数据
 	// 3. 如果没有数据，就插入数据
-	for _, quotaData := range CacheQuotaData {
+	for _, quotaData := range pending {
 		quotaDataDB := &QuotaData{}
 		DB.Table("quota_data").
 			Where("user_id = ? and username = ? and model_name = ? and created_at = ? and use_group = ? and token_id = ? and channel_id = ? and node_name = ?",
@@ -128,7 +138,6 @@ func SaveQuotaDataCache() {
 			DB.Table("quota_data").Create(quotaData)
 		}
 	}
-	CacheQuotaData = make(map[string]*QuotaData)
 	common.SysLog(common.LogText("saved dashboard data, %d records", size))
 }
 

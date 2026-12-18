@@ -1,12 +1,15 @@
 package controller
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/url"
 	"slices"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
@@ -61,11 +64,22 @@ func ListCodexModels(c *gin.Context, clientVersion string) {
 		return a.Id - b.Id
 	})
 
+	// Fetch the catalogs in parallel; merging below keeps the priority order.
+	catalogs := make([]*codexModelCatalog, len(channels))
+	fetchErrs := make([]error, len(channels))
+	var wg sync.WaitGroup
+	for i, channel := range channels {
+		wg.Go(func() {
+			catalogs[i], fetchErrs[i] = getSub2APICodexCatalog(c.Request.Context(), channel, clientVersion)
+		})
+	}
+	wg.Wait()
+
 	kept := make([]json.RawMessage, 0)
 	seenSlugs := make(map[string]bool)
 	failedChannels := 0
-	for _, channel := range channels {
-		catalog, err := fetchSub2APICodexCatalog(channel, clientVersion)
+	for i, channel := range channels {
+		catalog, err := catalogs[i], fetchErrs[i]
 		if err != nil {
 			failedChannels++
 			common.SysError(common.LogText("fetch Codex model catalog from channel #%d failed: %s", channel.Id, err.Error()))
@@ -94,7 +108,64 @@ func ListCodexModels(c *gin.Context, clientVersion string) {
 	c.JSON(http.StatusOK, codexModelCatalog{Models: kept})
 }
 
-func fetchSub2APICodexCatalog(channel *model.Channel, clientVersion string) (*codexModelCatalog, error) {
+const (
+	// codexCatalogFetchTimeout bounds one upstream catalog request; the relay
+	// HTTP client it shares has no overall timeout.
+	codexCatalogFetchTimeout = 10 * time.Second
+	// codexCatalogCacheTTL is how long a fetched catalog answers the discovery
+	// requests of every Codex client starting with the same client_version.
+	codexCatalogCacheTTL = 60 * time.Second
+	// codexCatalogCacheMaxEntries bounds the cache, whose key includes the
+	// client-chosen client_version.
+	codexCatalogCacheMaxEntries = 256
+)
+
+type codexCatalogCacheEntry struct {
+	catalog   *codexModelCatalog
+	expiresAt time.Time
+}
+
+var (
+	codexCatalogCacheLock sync.Mutex
+	codexCatalogCache     = make(map[string]codexCatalogCacheEntry)
+)
+
+// getSub2APICodexCatalog returns the channel's Codex catalog for
+// clientVersion, from the short-lived cache when it holds one. Failed fetches
+// are not cached. The returned catalog is shared and must not be modified.
+func getSub2APICodexCatalog(ctx context.Context, channel *model.Channel, clientVersion string) (*codexModelCatalog, error) {
+	cacheKey := fmt.Sprintf("%d\x00%s", channel.Id, clientVersion)
+	now := time.Now()
+	codexCatalogCacheLock.Lock()
+	entry, ok := codexCatalogCache[cacheKey]
+	codexCatalogCacheLock.Unlock()
+	if ok && now.Before(entry.expiresAt) {
+		return entry.catalog, nil
+	}
+
+	fetchCtx, cancel := context.WithTimeout(ctx, codexCatalogFetchTimeout)
+	defer cancel()
+	catalog, err := fetchSub2APICodexCatalog(fetchCtx, channel, clientVersion)
+	if err != nil {
+		return nil, err
+	}
+
+	codexCatalogCacheLock.Lock()
+	defer codexCatalogCacheLock.Unlock()
+	if len(codexCatalogCache) >= codexCatalogCacheMaxEntries {
+		for key, cached := range codexCatalogCache {
+			if !now.Before(cached.expiresAt) {
+				delete(codexCatalogCache, key)
+			}
+		}
+	}
+	if len(codexCatalogCache) < codexCatalogCacheMaxEntries {
+		codexCatalogCache[cacheKey] = codexCatalogCacheEntry{catalog: catalog, expiresAt: now.Add(codexCatalogCacheTTL)}
+	}
+	return catalog, nil
+}
+
+func fetchSub2APICodexCatalog(ctx context.Context, channel *model.Channel, clientVersion string) (*codexModelCatalog, error) {
 	key, _, apiErr := channel.GetNextEnabledKey()
 	if apiErr != nil {
 		return nil, fmt.Errorf("failed to get channel key: %w", apiErr)
@@ -106,7 +177,7 @@ func fetchSub2APICodexCatalog(channel *model.Channel, clientVersion string) (*co
 	}
 	baseURL := strings.TrimRight(channel.GetBaseURL(), "/")
 	requestURL := fmt.Sprintf("%s/v1/models?client_version=%s", baseURL, url.QueryEscape(clientVersion))
-	body, err := getFetchModelsResponseBody(http.MethodGet, requestURL, channel, headers)
+	body, err := getFetchModelsResponseBody(ctx, http.MethodGet, requestURL, channel, headers)
 	if err != nil {
 		return nil, sanitizeFetchModelsError(err, key)
 	}

@@ -1,6 +1,7 @@
 package model
 
 import (
+	"errors"
 	"math"
 	"testing"
 	"time"
@@ -149,6 +150,45 @@ func TestBatchUpdateAccumulatesTwoMaximumRequestCharges(t *testing.T) {
 
 	batchUpdate()
 	assert.Equal(t, 100, getUserQuotaFromDB(t, user.Id))
+}
+
+// A batched delta whose database write fails must be retried by the next run,
+// not dropped: dropping it would refund (or lose) the charge once the Redis
+// balance is reloaded from the database.
+func TestBatchUpdateRequeuesDeltasWhoseWriteFails(t *testing.T) {
+	truncateTables(t)
+	resetBatchUpdateTestState(t)
+	common.BatchUpdateEnabled = true
+
+	user := createReserveTestUser(t, 1000)
+	token := createReserveTestToken(t, 500)
+	require.NoError(t, DecreaseUserQuota(user.Id, 30, false))
+	require.NoError(t, DecreaseTokenQuota(token.Id, token.Key, 20))
+
+	failWrites := true
+	const callbackName = "test:fail_batch_update"
+	require.NoError(t, DB.Callback().Update().Before("gorm:update").Register(callbackName, func(tx *gorm.DB) {
+		if failWrites {
+			_ = tx.AddError(errors.New("injected write failure"))
+		}
+	}))
+	t.Cleanup(func() { _ = DB.Callback().Update().Remove(callbackName) })
+
+	batchUpdate()
+	assert.Equal(t, 1000, getUserQuotaFromDB(t, user.Id))
+	assert.Equal(t, 500, getTokenFromDB(t, token.Id).RemainQuota)
+
+	// A charge recorded while the write was failing merges with the re-queued one.
+	require.NoError(t, DecreaseUserQuota(user.Id, 5, false))
+	failWrites = false
+	FlushBatchUpdate()
+	assert.Equal(t, 965, getUserQuotaFromDB(t, user.Id))
+	assert.Equal(t, 480, getTokenFromDB(t, token.Id).RemainQuota)
+
+	// Each delta is applied exactly once.
+	FlushBatchUpdate()
+	assert.Equal(t, 965, getUserQuotaFromDB(t, user.Id))
+	assert.Equal(t, 480, getTokenFromDB(t, token.Id).RemainQuota)
 }
 
 func TestBatchUpdateAccumulatorSaturatesOverflow(t *testing.T) {

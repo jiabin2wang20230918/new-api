@@ -1,6 +1,7 @@
 package channel
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -567,6 +568,21 @@ func doRequest(c *gin.Context, req *http.Request, info *common.RelayInfo) (*http
 	}
 
 	common2.SetContextKey(c, appconstant.ContextKeyUpstreamRequestOrigin, req.URL.Scheme+"://"+req.URL.Host)
+	// A streaming request follows the client's cancellation only until the
+	// upstream answers with headers: a client that leaves while the upstream
+	// has produced nothing no longer holds a connection for up to the
+	// response header timeout, and its pre-consumed quota is refunded as for
+	// any failed request. Once headers arrive the request is detached again,
+	// because the stream handlers detect the departed client themselves and
+	// settle what was streamed. A non-streaming upstream produces the whole
+	// answer before its headers, so cancelling it would forfeit a charge for
+	// work already done; it is never bound to the client.
+	if info.IsStream && c.Request != nil {
+		upstreamCtx, cancelUpstream := context.WithCancel(context.WithoutCancel(req.Context()))
+		stopFollowingClient := context.AfterFunc(c.Request.Context(), cancelUpstream)
+		defer stopFollowingClient()
+		req = req.WithContext(upstreamCtx)
+	}
 	resp, err := relayClient.Do(req)
 	if err != nil {
 		// A url.Error quotes the request URL, whose query may carry a
@@ -577,6 +593,10 @@ func doRequest(c *gin.Context, req *http.Request, info *common.RelayInfo) (*http
 			reason = fmt.Sprintf("%s %s: %v", urlErr.Op, req.URL.Host, urlErr.Err)
 		}
 		logger.LogError(c, common2.LogText("do request failed: %s", reason))
+		if c.Request != nil && c.Request.Context().Err() != nil {
+			// Nobody is waiting for an answer: do not retry on another channel.
+			return nil, types.NewError(err, types.ErrorCodeDoRequestFailed, types.ErrOptionWithHideErrMsg("upstream error: do request failed"), types.ErrOptionWithSkipRetry())
+		}
 		return nil, types.NewError(err, types.ErrorCodeDoRequestFailed, types.ErrOptionWithHideErrMsg("upstream error: do request failed"))
 	}
 	if resp == nil {

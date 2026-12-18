@@ -238,9 +238,15 @@ func main() {
 		port = strconv.Itoa(*common.Port)
 	}
 
+	// No ReadTimeout/WriteTimeout: relay streams (SSE) stay open for minutes.
+	// IdleTimeout stays above the 60s idle keepalive of a reverse proxy's
+	// upstream pool (nginx keepalive_timeout default) so the proxy never reuses
+	// a connection this server has just closed.
 	srv := &http.Server{
-		Addr:    net.JoinHostPort(host, port),
-		Handler: server,
+		Addr:              net.JoinHostPort(host, port),
+		Handler:           server,
+		ReadHeaderTimeout: 10 * time.Second,
+		IdleTimeout:       120 * time.Second,
 	}
 
 	go func() {
@@ -265,6 +271,9 @@ func main() {
 	if err := srv.Shutdown(ctx); err != nil {
 		common.SysError(common.LogText("server forced to shutdown: %v", err))
 	}
+	// Requests have drained: write the batched quota deltas of the last
+	// interval, which would otherwise be lost with the process.
+	model.FlushBatchUpdate()
 	// 内存中的看板数据保存入库，避免重启丢失未落库数据 (issue #5679)
 	if common.DataExportEnabled {
 		model.SaveQuotaDataCache()

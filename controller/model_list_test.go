@@ -728,11 +728,16 @@ func TestListCodexModelsIntersectsSub2APICatalogWithCallableModels(t *testing.T)
 	t.Cleanup(func() {
 		common.MemoryCacheEnabled = originalMemoryCacheEnabled
 		model.InvalidatePricingCache()
+		codexCatalogCacheLock.Lock()
+		clear(codexCatalogCache)
+		codexCatalogCacheLock.Unlock()
 	})
 
 	upstreamStatus := http.StatusOK
 	var gotQuery, gotAuth string
+	upstreamHits := 0
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		upstreamHits++
 		gotQuery = r.URL.RawQuery
 		gotAuth = r.Header.Get("Authorization")
 		if upstreamStatus != http.StatusOK {
@@ -798,9 +803,18 @@ func TestListCodexModelsIntersectsSub2APICatalogWithCallableModels(t *testing.T)
 	assert.Equal(t, map[string]any{"slug": "zz-codex-priced", "display_name": "Priced", "context_window": float64(272000)}, payload["models"][0])
 	assert.Zero(t, claudeUpstreamHits)
 
+	// Discovery requests within the cache TTL reuse the fetched catalog.
 	upstreamStatus = http.StatusInternalServerError
 	recorder = listCodex()
+	require.Equal(t, http.StatusOK, recorder.Code)
+	assert.Equal(t, 1, upstreamHits)
+
+	codexCatalogCacheLock.Lock()
+	clear(codexCatalogCache)
+	codexCatalogCacheLock.Unlock()
+	recorder = listCodex()
 	require.Equal(t, http.StatusBadGateway, recorder.Code)
+	assert.Equal(t, 2, upstreamHits)
 	assert.Contains(t, recorder.Body.String(), `"type":"upstream_error"`)
 	assert.NotContains(t, recorder.Body.String(), "sub2api-key")
 }
