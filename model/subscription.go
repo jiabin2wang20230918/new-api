@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
@@ -649,6 +650,9 @@ func CompleteSubscriptionOrder(tradeNo string, providerPayload string, expectedP
 	if err != nil {
 		return err
 	}
+	if logUserId > 0 {
+		invalidateActiveSubscriptionCache(logUserId)
+	}
 	if upgradeGroup != "" && logUserId > 0 {
 		refreshSubscriptionUserGroupCache(logUserId, common.LogText("subscription payment completion"))
 	}
@@ -748,6 +752,7 @@ func AdminBindSubscription(userId int, planId int, sourceNote string) (*common.M
 	if err != nil {
 		return nil, err
 	}
+	invalidateActiveSubscriptionCache(userId)
 	if groupChanged {
 		refreshSubscriptionUserGroupCache(userId, common.LogText("admin subscription creation"))
 		return common.NewMessage("User group will be upgraded to {{group}}", map[string]any{"group": plan.UpgradeGroup}), nil
@@ -846,6 +851,7 @@ func PurchaseSubscriptionWithBalance(userId int, planId int) error {
 	if err != nil {
 		return err
 	}
+	invalidateActiveSubscriptionCache(userId)
 
 	if chargedQuota > 0 {
 		if err := cacheDecrUserQuota(userId, int64(chargedQuota)); err != nil {
@@ -879,18 +885,52 @@ func GetAllActiveUserSubscriptions(userId int) ([]SubscriptionSummary, error) {
 	return buildSubscriptionSummaries(subs), nil
 }
 
+// noActiveSubscriptionTTL is how long a "no active subscription" answer is
+// reused. Only the negative answer is cached: a subscription stops being
+// active by time or by an admin action, and either is seen at once because
+// a positive answer is always read from the database. A subscription only
+// becomes active through CreateUserSubscriptionFromPlanTx, whose callers drop
+// the cached answer after commit; another node keeps its cached answer for
+// at most this long.
+const noActiveSubscriptionTTL = 30 * time.Second
+
+var (
+	noActiveSubscriptionUntil sync.Map // user id -> time.Time
+	// noActiveSubscriptionGen changes on every invalidation, so a lookup that
+	// overlapped a new subscription's commit does not cache its stale answer.
+	noActiveSubscriptionGen atomic.Uint64
+)
+
+// invalidateActiveSubscriptionCache drops the cached "no active subscription"
+// answer of a user. Call it after the transaction that created a subscription
+// has committed.
+func invalidateActiveSubscriptionCache(userId int) {
+	noActiveSubscriptionGen.Add(1)
+	noActiveSubscriptionUntil.Delete(userId)
+}
+
 // HasActiveUserSubscription returns whether the user has any active subscription.
 // This is a lightweight existence check to avoid heavy pre-consume transactions.
 func HasActiveUserSubscription(userId int) (bool, error) {
 	if userId <= 0 {
 		return false, errors.New("invalid userId")
 	}
+	if until, ok := noActiveSubscriptionUntil.Load(userId); ok {
+		if time.Now().Before(until.(time.Time)) {
+			return false, nil
+		}
+		noActiveSubscriptionUntil.Delete(userId)
+	}
+	gen := noActiveSubscriptionGen.Load()
 	now := common.GetTimestamp()
 	var count int64
 	if err := DB.Model(&UserSubscription{}).
 		Where("user_id = ? AND status = ? AND end_time > ?", userId, "active", now).
 		Count(&count).Error; err != nil {
 		return false, err
+	}
+	if count == 0 && noActiveSubscriptionGen.Load() == gen {
+		noActiveSubscriptionUntil.Store(userId, time.Now().Add(noActiveSubscriptionTTL))
 	}
 	return count > 0, nil
 }

@@ -199,3 +199,46 @@ func TestAdminResetPlanSubscriptionsNoMatchSucceeds(t *testing.T) {
 	assert.Zero(t, result.UserCount)
 	assert.Empty(t, result.AffectedUserIds)
 }
+
+// The "no active subscription" answer is cached, so a purchase must drop it:
+// the next request bills the new subscription instead of the wallet.
+func TestHasActiveUserSubscriptionSeesNewSubscriptionImmediately(t *testing.T) {
+	truncateTables(t)
+	user := createReserveTestUser(t, 0)
+	plan := &SubscriptionPlan{
+		Id:            9301,
+		Title:         "Cache",
+		DurationUnit:  SubscriptionDurationMonth,
+		DurationValue: 1,
+		TotalAmount:   100,
+		Enabled:       true,
+	}
+	seedSubscriptionResetPlan(t, plan)
+	t.Cleanup(func() { invalidateActiveSubscriptionCache(user.Id) })
+
+	hasSub, err := HasActiveUserSubscription(user.Id)
+	require.NoError(t, err)
+	assert.False(t, hasSub)
+
+	// The purchase paths (CompleteSubscriptionOrder, AdminBindSubscription,
+	// PurchaseSubscriptionWithBalance) create the subscription and drop the
+	// cached answer after commit. They run GetDBTimestamp on DB inside their
+	// transaction, which the single-connection test database cannot serve, so
+	// the two steps run here directly.
+	_, err = CreateUserSubscriptionFromPlanTx(DB, user.Id, plan, "test")
+	require.NoError(t, err)
+	hasSub, err = HasActiveUserSubscription(user.Id)
+	require.NoError(t, err)
+	assert.False(t, hasSub, "a write that skips invalidation is seen only after the TTL")
+	invalidateActiveSubscriptionCache(user.Id)
+	hasSub, err = HasActiveUserSubscription(user.Id)
+	require.NoError(t, err)
+	assert.True(t, hasSub)
+
+	// A positive answer is never cached: an invalidated subscription is seen
+	// as soon as it is committed.
+	require.NoError(t, DB.Model(&UserSubscription{}).Where("user_id = ?", user.Id).Update("status", "cancelled").Error)
+	hasSub, err = HasActiveUserSubscription(user.Id)
+	require.NoError(t, err)
+	assert.False(t, hasSub)
+}
