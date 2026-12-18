@@ -57,91 +57,33 @@ export const GATEWAY_FEATURES = [
   'Pass-Through',
 ] as const
 
-// Stats section - Default statistics
-export const DEFAULT_STATS = [
+// Overseas top model vendors promoted on the home page. `icon` is a LobeHub
+// icon name rendered through getLobeIcon; `description` is an i18n key.
+export const TOP_MODEL_VENDORS = [
   {
-    value: '50',
-    suffix: '+',
-    description: 'upstream services integrated',
-  },
-  {
-    value: '100',
-    suffix: '+',
-    description: 'model billing support',
-  },
-  {
-    value: '50',
-    suffix: '+',
-    description: 'compatible API routes',
-  },
-  {
-    value: '10',
-    suffix: '+',
-    description: 'scheduling controls',
-  },
-] as const
-
-// Features section - Default features
-export const DEFAULT_FEATURES = [
-  {
-    title: 'Lightning Fast',
+    id: 'openai',
+    vendor: 'OpenAI',
+    model: 'GPT',
+    icon: 'OpenAI',
     description:
-      'Optimized network architecture ensures millisecond response times',
-    iconName: 'Zap',
+      'Official GPT models, called through TokenLink with direct access from China.',
   },
   {
-    title: 'Secure & Reliable',
-    description:
-      'Enterprise-grade security with comprehensive permission management',
-    iconName: 'Shield',
+    id: 'google',
+    vendor: 'Google',
+    model: 'Gemini',
+    icon: 'Gemini.Color',
+    description: 'Official Gemini models, with no multi-level proxy relays.',
   },
   {
-    title: 'Global Coverage',
-    description: 'Multi-region deployment for stable global access',
-    iconName: 'Globe',
-  },
-  {
-    title: 'Developer Friendly',
-    description: 'Compatible API routes for common AI application workflows',
-    iconName: 'Code',
-  },
-  {
-    title: 'High Performance',
-    description: 'Support for high concurrency with automatic load balancing',
-    iconName: 'Gauge',
-  },
-  {
-    title: 'Transparent Billing',
-    description: 'Pay-as-you-go with real-time usage monitoring',
-    iconName: 'DollarSign',
-  },
-  {
-    title: 'Team Collaboration',
-    description: 'Multi-user management with flexible permission allocation',
-    iconName: 'Users',
-  },
-  {
-    title: 'Open Source',
-    description: 'Community driven, self-hosted, and extensible',
-    iconName: 'HeartHandshake',
+    id: 'anthropic',
+    vendor: 'Anthropic',
+    model: 'Claude',
+    icon: 'Claude.Color',
+    description: 'Official Claude models, with no other models mixed in.',
   },
 ] as const
 
 export function getGatewayFeatures(t: TFunction) {
   return GATEWAY_FEATURES.map((feature) => t(feature))
-}
-
-export function getDefaultStats(t: TFunction) {
-  return DEFAULT_STATS.map((stat) => ({
-    ...stat,
-    description: stat.description ? t(stat.description) : undefined,
-  }))
-}
-
-export function getDefaultFeatures(t: TFunction) {
-  return DEFAULT_FEATURES.map((feature) => ({
-    ...feature,
-    title: t(feature.title),
-    description: t(feature.description),
-  }))
 }

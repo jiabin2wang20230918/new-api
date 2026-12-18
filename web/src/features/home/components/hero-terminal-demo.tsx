@@ -16,7 +16,9 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { useState, useEffect, useRef, type ReactNode } from 'react'
+import { ArrowRight } from 'lucide-react'
+import { Fragment, useState, useEffect, useRef, type ReactNode } from 'react'
+import { useTranslation } from 'react-i18next'
 
 import { cn } from '@/lib/utils'
 
@@ -161,7 +163,9 @@ const API_DEMOS: ApiDemoConfig[] = [
   },
 ]
 
-const CYCLE_INTERVAL = 4500
+// The Claude demo is shown first and stays selected until the visitor picks
+// another tab.
+const DEFAULT_DEMO_INDEX = API_DEMOS.findIndex((demo) => demo.id === 'claude')
 const TRANSITION_MS = 220
 
 interface HeroTerminalDemoProps {
@@ -169,32 +173,25 @@ interface HeroTerminalDemoProps {
 }
 
 export function HeroTerminalDemo(props: HeroTerminalDemoProps) {
-  const [activeIndex, setActiveIndex] = useState(0)
+  const { t } = useTranslation()
+  const [activeIndex, setActiveIndex] = useState(DEFAULT_DEMO_INDEX)
   const [transitioning, setTransitioning] = useState(false)
-  const intervalRef = useRef<ReturnType<typeof setInterval>>(undefined)
   const timeoutRef = useRef<ReturnType<typeof setTimeout>>(undefined)
 
   useEffect(() => {
-    const mq = window.matchMedia('(prefers-reduced-motion: reduce)')
-    if (mq.matches) return
-
-    intervalRef.current = setInterval(() => {
-      setTransitioning(true)
-      timeoutRef.current = setTimeout(() => {
-        setActiveIndex((prev) => (prev + 1) % API_DEMOS.length)
-        setTransitioning(false)
-      }, TRANSITION_MS)
-    }, CYCLE_INTERVAL)
-
     return () => {
-      if (intervalRef.current) clearInterval(intervalRef.current)
       if (timeoutRef.current) clearTimeout(timeoutRef.current)
     }
   }, [])
 
+  const routeSteps = [
+    { title: t('Users in China'), note: t('No VPN needed') },
+    { title: 'TokenLink', note: t('Direct access from China') },
+    { title: t('Official models'), note: t('No multi-level proxies') },
+  ]
+
   const handleSelect = (index: number) => {
     if (index === activeIndex) return
-    if (intervalRef.current) clearInterval(intervalRef.current)
     if (timeoutRef.current) clearTimeout(timeoutRef.current)
     setTransitioning(true)
     timeoutRef.current = setTimeout(() => {
@@ -228,6 +225,8 @@ export function HeroTerminalDemo(props: HeroTerminalDemoProps) {
             return (
               <button
                 key={item.id}
+                type='button'
+                aria-pressed={isActive}
                 onClick={() => handleSelect(index)}
                 className={cn(
                   'relative -mb-px flex items-center gap-1.5 border-b-2 px-2.5 py-2.5 text-[11px] font-medium tracking-wide transition-colors sm:px-3 sm:text-xs',
@@ -242,8 +241,8 @@ export function HeroTerminalDemo(props: HeroTerminalDemoProps) {
           })}
           <div className='ml-auto flex items-center gap-2 pr-2 sm:pr-3'>
             <span className='inline-block size-1.5 rounded-full bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.45)]' />
-            <span className='text-foreground/40 font-mono text-[10px] tracking-wider uppercase'>
-              200 ok
+            <span className='text-[11px] font-medium text-emerald-600 dark:text-emerald-400'>
+              {t('Official direct connection')}
             </span>
           </div>
         </div>
@@ -272,6 +271,46 @@ export function HeroTerminalDemo(props: HeroTerminalDemoProps) {
             {demo.endpoint}
           </code>
         </div>
+
+        {/* Request route: users in China -> TokenLink -> official model */}
+        <ol
+          className={cn(
+            'flex items-stretch gap-1.5 border-b px-4 py-3 sm:gap-2 sm:px-5',
+            'border-border/40 bg-muted/20 dark:border-white/[0.04] dark:bg-white/[0.015]'
+          )}
+        >
+          {routeSteps.map((step, index) => (
+            <Fragment key={step.title}>
+              {index > 0 ? (
+                <li aria-hidden='true' className='flex items-center'>
+                  <ArrowRight className='text-foreground/30 size-3.5 shrink-0' />
+                </li>
+              ) : null}
+              <li
+                className={cn(
+                  'flex min-w-0 flex-1 flex-col items-center justify-center rounded-lg border px-2 py-2 text-center',
+                  index === 1
+                    ? 'border-blue-500/30 bg-blue-500/5 dark:border-blue-400/30 dark:bg-blue-400/5'
+                    : 'border-border/50 bg-background/60 dark:border-white/[0.06]'
+                )}
+              >
+                <span
+                  className={cn(
+                    'text-xs font-semibold',
+                    index === 1
+                      ? 'text-blue-600 dark:text-blue-400'
+                      : 'text-foreground/80'
+                  )}
+                >
+                  {step.title}
+                </span>
+                <span className='text-foreground/50 mt-0.5 text-[10px] leading-tight'>
+                  {step.note}
+                </span>
+              </li>
+            </Fragment>
+          ))}
+        </ol>
 
         {/* Body — fixed rows so neither block shifts when switching demos */}
         <div className='grid h-[400px] grid-rows-[235px_minmax(0,1fr)] font-mono text-[12.5px] leading-[1.55]'>
