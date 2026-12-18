@@ -31,6 +31,10 @@ func init() {
 	}
 }
 
+// batchUpdateRunLock serializes the periodic flush and the shutdown flush so
+// a delta re-queued by one run is never written twice by an overlapping run.
+var batchUpdateRunLock sync.Mutex
+
 func InitBatchUpdater() {
 	gopool.Go(func() {
 		for {
@@ -38,6 +42,41 @@ func InitBatchUpdater() {
 			batchUpdate()
 		}
 	})
+}
+
+// FlushBatchUpdate writes the pending batched quota deltas to the database
+// synchronously. main calls it after the HTTP server has drained so the
+// deltas of the last interval are not lost on shutdown. A delta whose write
+// fails is retried once; if it fails again it is logged with its value so an
+// operator can apply it by hand.
+func FlushBatchUpdate() {
+	if !common.BatchUpdateEnabled {
+		return
+	}
+	batchUpdate()
+	if !batchUpdateHasData() {
+		return
+	}
+	batchUpdate()
+	for i := range BatchUpdateTypeCount {
+		batchUpdateLocks[i].Lock()
+		for id, value := range batchUpdateStores[i] {
+			common.SysError(common.LogText("batch update delta lost at shutdown: type=%d id=%d value=%d", i, id, value))
+		}
+		batchUpdateLocks[i].Unlock()
+	}
+}
+
+func batchUpdateHasData() bool {
+	for i := range BatchUpdateTypeCount {
+		batchUpdateLocks[i].Lock()
+		n := len(batchUpdateStores[i])
+		batchUpdateLocks[i].Unlock()
+		if n > 0 {
+			return true
+		}
+	}
+	return false
 }
 
 func addNewRecord(type_ int, id int, value int) {
@@ -61,20 +100,13 @@ func addNewRecord(type_ int, id int, value int) {
 	batchUpdateStores[type_][id] = sum
 }
 
+// batchUpdate writes the pending deltas. A delta whose database write fails
+// goes back into its store, merged with deltas recorded meanwhile, and is
+// retried by the next run instead of being dropped.
 func batchUpdate() {
-	// check if there's any data to update
-	hasData := false
-	for i := range BatchUpdateTypeCount {
-		batchUpdateLocks[i].Lock()
-		if len(batchUpdateStores[i]) > 0 {
-			hasData = true
-			batchUpdateLocks[i].Unlock()
-			break
-		}
-		batchUpdateLocks[i].Unlock()
-	}
-
-	if !hasData {
+	batchUpdateRunLock.Lock()
+	defer batchUpdateRunLock.Unlock()
+	if !batchUpdateHasData() {
 		return
 	}
 
@@ -94,12 +126,14 @@ func batchUpdate() {
 		for key, value := range store {
 			switch i {
 			case BatchUpdateTypeTokenQuota:
-				err := increaseTokenQuota(key, value)
-				if err != nil {
-					common.SysLog(common.LogText("failed to batch update token quota: %s", err.Error()))
+				if err := increaseTokenQuota(key, value); err != nil {
+					common.SysError(common.LogText("failed to batch update token quota, re-queued: token_id=%d, delta_quota=%d, error=%v", key, value, err))
+					addNewRecord(i, key, value)
 				}
 			case BatchUpdateTypeChannelUsedQuota:
-				updateChannelUsedQuota(key, value)
+				if err := updateChannelUsedQuota(key, value); err != nil {
+					addNewRecord(i, key, value)
+				}
 			}
 		}
 	}
@@ -119,7 +153,19 @@ func batchUpdate() {
 		userIDs[key] = struct{}{}
 	}
 	for key := range userIDs {
-		updateUserQuotaUsedQuotaAndRequestCount(key, userQuotaStore[key], usedQuotaStore[key], requestCountStore[key])
+		quota, usedQuota, requestCount := userQuotaStore[key], usedQuotaStore[key], requestCountStore[key]
+		if err := updateUserQuotaUsedQuotaAndRequestCount(key, quota, usedQuota, requestCount); err != nil {
+			common.SysError(common.LogText("failed to batch update user quota, re-queued: user_id=%d, delta_quota=%d, delta_used_quota=%d, delta_request_count=%d, error=%v", key, quota, usedQuota, requestCount, err))
+			if quota != 0 {
+				addNewRecord(BatchUpdateTypeUserQuota, key, quota)
+			}
+			if usedQuota != 0 {
+				addNewRecord(BatchUpdateTypeUsedQuota, key, usedQuota)
+			}
+			if requestCount != 0 {
+				addNewRecord(BatchUpdateTypeRequestCount, key, requestCount)
+			}
+		}
 	}
 	common.SysLog(common.LogText("batch update finished"))
 }
