@@ -335,8 +335,12 @@ func sanitizeAdvancedCustomRequestError(err error, key string, requestURL string
 	return errors.New(message)
 }
 
-func getFetchModelsResponseBody(method string, requestURL string, channel *model.Channel, headers http.Header) ([]byte, error) {
-	response, err := sendFetchModelsRequest(method, requestURL, channel, headers)
+// maxFetchModelsResponseBytes bounds an upstream model list response. The
+// largest public catalogs are a few megabytes.
+const maxFetchModelsResponseBytes = 16 << 20
+
+func getFetchModelsResponseBody(ctx context.Context, method string, requestURL string, channel *model.Channel, headers http.Header) ([]byte, error) {
+	response, err := sendFetchModelsRequest(ctx, method, requestURL, channel, headers)
 	if err != nil {
 		return nil, err
 	}
@@ -348,13 +352,20 @@ func readFetchModelsResponse(response *http.Response) ([]byte, error) {
 	if response.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("status code: %d", response.StatusCode)
 	}
-	return io.ReadAll(response.Body)
+	body, err := io.ReadAll(io.LimitReader(response.Body, maxFetchModelsResponseBytes+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(body) > maxFetchModelsResponseBytes {
+		return nil, fmt.Errorf("model list response exceeds %d bytes", maxFetchModelsResponseBytes)
+	}
+	return body, nil
 }
 
 // sendFetchModelsRequest sends a model list request through the channel's
 // proxy and TLS setting. The caller closes the response body.
-func sendFetchModelsRequest(method string, requestURL string, channel *model.Channel, headers http.Header) (*http.Response, error) {
-	request, err := http.NewRequest(method, requestURL, nil)
+func sendFetchModelsRequest(ctx context.Context, method string, requestURL string, channel *model.Channel, headers http.Header) (*http.Response, error) {
+	request, err := http.NewRequestWithContext(ctx, method, requestURL, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -462,7 +473,7 @@ func fetchChannelUpstreamModelIDs(channel *model.Channel) ([]string, error) {
 		return nil, sanitizeFetchModelsError(err, key)
 	}
 
-	body, err := getFetchModelsResponseBody(http.MethodGet, url, channel, headers)
+	body, err := getFetchModelsResponseBody(context.Background(), http.MethodGet, url, channel, headers)
 	if err != nil {
 		return nil, sanitizeAdvancedCustomRequestError(err, key, url)
 	}
@@ -508,7 +519,7 @@ func fetchAdvancedCustomUpstreamModelIDs(channel *model.Channel, baseURL string)
 		return nil, sanitizeFetchModelsError(err, key)
 	}
 
-	body, err := getFetchModelsResponseBody(http.MethodGet, url, channel, headers)
+	body, err := getFetchModelsResponseBody(context.Background(), http.MethodGet, url, channel, headers)
 	if err != nil {
 		return nil, sanitizeFetchModelsError(err, key)
 	}
