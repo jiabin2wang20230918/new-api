@@ -61,7 +61,7 @@ export function Features(_props: FeaturesProps) {
       num: '03',
       title: t('Direct access from China, low latency'),
       desc: t(
-        'Connect directly from China with fast responses, no VPN or proxy tools needed. Users in China can use top overseas models directly.'
+        'Direct access from China, backed by smart traffic scheduling and a high-concurrency architecture built to handle heavy load, effectively solving unstable connections and rate limiting. No VPN or proxy tools needed: users in China can use top overseas models directly.'
       ),
       pills: [
         { label: t('Direct access from China') },

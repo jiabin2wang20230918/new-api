@@ -102,13 +102,13 @@ export function Hero(props: HeroProps) {
           </div>
 
           <h1
-            className='landing-animate-fade-up text-[clamp(2.25rem,4.5vw,3.25rem)] leading-[1.15] font-bold tracking-tight'
+            className='landing-animate-fade-up text-[clamp(1.875rem,6vw,2.25rem)] leading-[1.2] font-bold tracking-tight text-balance lg:text-[2.25rem] xl:text-[2.5rem]'
             style={{ animationDelay: '60ms' }}
           >
-            {t('Unified API gateway, direct access from China,')}
+            {t('Smart AI model relay and aggregated routing,')}
             <br />
             <span className='bg-gradient-to-r from-blue-400 via-violet-400 to-purple-500 bg-clip-text text-transparent'>
-              {t('serving top overseas models')}
+              {t('direct to top overseas models')}
             </span>
           </h1>
           <p
@@ -116,7 +116,7 @@ export function Hero(props: HeroProps) {
             style={{ animationDelay: '120ms' }}
           >
             {t(
-              'Access a vast selection of models via a standard, unified API protocol. Power AI applications, manage digital assets, and connect the Future.'
+              'Built on optimized route scheduling and unified protocol adaptation, we give individual developers and enterprises one-stop, highly stable, low-barrier AI API access. One normalized API standard lets you switch models in one click and migrate workloads seamlessly.'
             )}
           </p>
 
