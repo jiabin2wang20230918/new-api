@@ -344,7 +344,10 @@ func RecordConsumeLog(c *gin.Context, userId int, params RecordConsumeLogParams)
 	if !common.LogConsumeEnabled {
 		return
 	}
-	logger.LogInfo(c, common.LogText("record consume log: userId=%d, params=%s", userId, common.GetJsonString(params)))
+	// The full params (content and the other map) can run to kilobytes per
+	// request; print them only in debug mode and keep a compact INFO line.
+	logger.LogInfo(c, common.LogText("record consume log: userId=%d, model=%s, channel=%d, quota=%d, prompt_tokens=%d, completion_tokens=%d", userId, params.ModelName, params.ChannelId, params.Quota, params.PromptTokens, params.CompletionTokens))
+	logger.LogDebug(c, "record consume log params: %s", common.GetJsonString(params))
 	username := c.GetString("username")
 	requestId := c.GetString(common.RequestIdKey)
 	upstreamRequestId := c.GetString(common.UpstreamRequestIdKey)
