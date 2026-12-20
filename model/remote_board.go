@@ -184,6 +184,22 @@ func ListRemoteBoards(keyword string, offset, limit int) ([]RemoteBoardView, int
 	return views, total, nil
 }
 
+// FilterRegisteredRemoteBoardIDs returns the subset of boardIDs that exist in
+// remote_boards.
+func FilterRegisteredRemoteBoardIDs(boardIDs []string) (map[string]bool, error) {
+	registered := make(map[string]bool, len(boardIDs))
+	for chunk := range slices.Chunk(boardIDs, 500) {
+		var found []string
+		if err := DB.Model(&RemoteBoard{}).Where("board_id IN ?", chunk).Pluck("board_id", &found).Error; err != nil {
+			return nil, err
+		}
+		for _, id := range found {
+			registered[id] = true
+		}
+	}
+	return registered, nil
+}
+
 // AssignRemoteBoard binds userID to an active board. It fails when either
 // side already has an assignment; the unique indexes back this check up
 // against concurrent requests.

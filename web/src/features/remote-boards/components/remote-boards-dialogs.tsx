@@ -33,7 +33,7 @@ import { useRemoteBoards } from './remote-boards-provider'
 export function RemoteBoardsDialogs() {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
-  const { open, setOpen, currentRow } = useRemoteBoards()
+  const { open, setOpen, currentRow, createBoardId } = useRemoteBoards()
   const isUpdate = open === 'update'
   const isActive = currentRow?.status === REMOTE_BOARD_STATUS.ACTIVE
 
@@ -89,6 +89,7 @@ export function RemoteBoardsDialogs() {
         open={open === 'create' || isUpdate}
         onOpenChange={closeOnDismiss}
         currentRow={isUpdate ? (currentRow ?? undefined) : undefined}
+        initialBoardId={createBoardId}
       />
       <RemoteBoardAssignDialog
         open={open === 'assign'}

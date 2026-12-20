@@ -24,10 +24,13 @@ import { StatusBadge } from '@/components/status-badge'
 import { formatTimestampToDate } from '@/lib/format'
 
 import { REMOTE_BOARD_STATUSES } from '../constants'
-import type { RemoteBoard } from '../types'
+import type { RemoteBoard, RemoteGatewayStatus } from '../types'
+import { RemoteBoardConnectionCell } from './remote-board-connection-cell'
 import { RemoteBoardRowActions } from './remote-board-row-actions'
 
-export function useRemoteBoardsColumns(): ColumnDef<RemoteBoard>[] {
+export function useRemoteBoardsColumns(
+  gatewayStatus?: RemoteGatewayStatus
+): ColumnDef<RemoteBoard>[] {
   const { t } = useTranslation()
   return [
     {
@@ -64,6 +67,17 @@ export function useRemoteBoardsColumns(): ColumnDef<RemoteBoard>[] {
         )
       },
       size: 110,
+    },
+    {
+      id: 'connection',
+      header: t('Connection'),
+      cell: ({ row }) => (
+        <RemoteBoardConnectionCell
+          board={row.original}
+          gatewayStatus={gatewayStatus}
+        />
+      ),
+      size: 170,
     },
     {
       id: 'assigned_user',

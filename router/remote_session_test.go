@@ -273,3 +273,132 @@ func TestRemoteBoardAdminAndTicketIssuance(t *testing.T) {
 	service.SetRemoteTicketConfig(&service.RemoteTicketConfig{PrivateKey: ed25519.NewKeyFromSeed(make([]byte, 32)), GatewayURL: "wss://x"})
 	assert.Equal(t, http.StatusBadRequest, env.do(http.MethodPost, "/api/remote/sessions", vipToken, `{"board_id":`).Status)
 }
+
+// The admin board list carries the gateway's live view: online is true/false
+// only when the gateway answered, unregistered connected boards are listed
+// against the whole table, and any gateway problem still returns the DB page.
+func TestRemoteBoardAdminListGatewayOnlineState(t *testing.T) {
+	env := newRemoteTestEnv(t)
+	_, adminToken := env.user("remote-admin", common.RoleAdminUser, "remote_board:read", "remote_board:write")
+	_, memberToken := env.user("member", common.RoleCommonUser, "remote_board:read")
+	for _, id := range []string{"board-a", "board-b", "board-c"} {
+		require.True(t, env.do(http.MethodPost, "/api/remote/admin/boards", adminToken, `{"board_id":"`+id+`","name":"`+id+`"}`).Success)
+	}
+
+	const secret = "gw-list-secret"
+	boardsBody := `{"boards":[
+		{"board_id":"board-a","connected_at":"2026-12-20T08:00:00Z","remote_addr":"10.0.0.5","active_sessions":2,"terminals":1},
+		{"board_id":"board-c","connected_at":"2026-12-20T09:00:00Z","remote_addr":"10.0.0.7","active_sessions":0},
+		{"board_id":"rogue-9","connected_at":"2026-12-20T10:00:00Z","remote_addr":"203.0.113.9","active_sessions":1}
+	],"generated_at":"2026-12-20T10:00:01Z"}`
+	statusBody := `{"boards":[{"id":"board-b","since":"2026-12-20T07:00:00Z"},{"id":"legacy-1","since":"2026-12-20T07:30:00Z"}],
+		"sessions":[{"sid":"s1","board":"board-b"},{"sid":"s2","board":"board-b"}],"file_transfers":[]}`
+	gateway := func(boards, status int) *httptest.Server {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Header.Get("Authorization") != "Bearer "+secret {
+				http.Error(w, "unauthorized", http.StatusUnauthorized)
+				return
+			}
+			switch r.URL.Path {
+			case "/internal/boards":
+				w.WriteHeader(boards)
+				_, _ = w.Write([]byte(boardsBody))
+			case "/internal/status":
+				w.WriteHeader(status)
+				_, _ = w.Write([]byte(statusBody))
+			default:
+				http.NotFound(w, r)
+			}
+		}))
+		t.Cleanup(server.Close)
+		return server
+	}
+	useGateway := func(url, secret string) {
+		service.SetRemoteGatewayInternalConfig(&service.RemoteGatewayInternalConfig{URL: url, Secret: secret})
+	}
+	t.Cleanup(func() { service.SetRemoteGatewayInternalConfig(nil) })
+	list := func(query string) remoteTestResponse {
+		resp := env.do(http.MethodGet, "/api/remote/admin/boards"+query, adminToken, "")
+		require.Equal(t, http.StatusOK, resp.Status)
+		require.True(t, resp.Success, resp.Message)
+		return resp
+	}
+	itemsByID := func(resp remoteTestResponse) map[string]map[string]any {
+		out := map[string]map[string]any{}
+		for _, item := range resp.Data["items"].([]any) {
+			out[item.(map[string]any)["board_id"].(string)] = item.(map[string]any)
+		}
+		return out
+	}
+	unregisteredIDs := func(resp remoteTestResponse) []string {
+		var ids []string
+		for _, board := range resp.Data["unregistered_online_boards"].([]any) {
+			ids = append(ids, board.(map[string]any)["board_id"].(string))
+		}
+		return ids
+	}
+
+	// Gateway ok: registered online, registered offline, unregistered online.
+	useGateway(gateway(http.StatusOK, http.StatusOK).URL+"/", secret)
+	resp := list("")
+	assert.Equal(t, "ok", resp.Data["gateway_status"])
+	assert.EqualValues(t, 3, resp.Data["total"])
+	assert.EqualValues(t, 1, resp.Data["page"])
+	items := itemsByID(resp)
+	assert.Equal(t, true, items["board-a"]["online"])
+	assert.EqualValues(t, time.Date(2026, 12, 20, 8, 0, 0, 0, time.UTC).Unix(), items["board-a"]["connected_at"])
+	assert.Equal(t, "10.0.0.5", items["board-a"]["remote_addr"])
+	assert.EqualValues(t, 2, items["board-a"]["active_sessions"])
+	assert.Equal(t, "board-a", items["board-a"]["name"], "existing fields stay")
+	assert.Equal(t, false, items["board-b"]["online"])
+	assert.EqualValues(t, 0, items["board-b"]["active_sessions"])
+	require.Equal(t, []string{"rogue-9"}, unregisteredIDs(resp))
+	rogue := resp.Data["unregistered_online_boards"].([]any)[0].(map[string]any)
+	assert.Equal(t, "203.0.113.9", rogue["remote_addr"])
+	assert.EqualValues(t, 1, rogue["active_sessions"])
+	assert.EqualValues(t, time.Date(2026, 12, 20, 10, 0, 0, 0, time.UTC).Unix(), rogue["connected_at"])
+
+	// Registered boards outside the current page or filter are not "unregistered".
+	resp = list("?keyword=board-b")
+	require.Len(t, resp.Data["items"], 1)
+	assert.Equal(t, []string{"rogue-9"}, unregisteredIDs(resp))
+
+	// A gateway without /internal/boards falls back to /internal/status.
+	useGateway(gateway(http.StatusNotFound, http.StatusOK).URL, secret)
+	resp = list("")
+	assert.Equal(t, "ok", resp.Data["gateway_status"])
+	items = itemsByID(resp)
+	assert.Equal(t, true, items["board-b"]["online"])
+	assert.EqualValues(t, 2, items["board-b"]["active_sessions"])
+	assert.Equal(t, false, items["board-a"]["online"])
+	assert.Equal(t, []string{"legacy-1"}, unregisteredIDs(resp))
+
+	// Unconfigured, unreachable, wrong secret and gateway errors: DB rows with
+	// online unknown (null), never false.
+	closed := gateway(http.StatusOK, http.StatusOK)
+	closed.Close()
+	for name, tc := range map[string]struct {
+		url, secret, status string
+	}{
+		"unconfigured":       {"", "", "unconfigured"},
+		"secret missing":     {gateway(http.StatusOK, http.StatusOK).URL, "", "unconfigured"},
+		"unreachable":        {closed.URL, secret, "unreachable"},
+		"auth failure":       {gateway(http.StatusOK, http.StatusOK).URL, "wrong-secret", "unreachable"},
+		"gateway 5xx":        {gateway(http.StatusInternalServerError, http.StatusOK).URL, secret, "unreachable"},
+		"both endpoints 404": {gateway(http.StatusNotFound, http.StatusNotFound).URL, secret, "unreachable"},
+	} {
+		useGateway(tc.url, tc.secret)
+		resp := list("")
+		assert.Equal(t, tc.status, resp.Data["gateway_status"], name)
+		assert.EqualValues(t, 3, resp.Data["total"], name)
+		for id, item := range itemsByID(resp) {
+			value, present := item["online"]
+			assert.True(t, present, name+" "+id)
+			assert.Nil(t, value, name+" "+id)
+		}
+		assert.Empty(t, resp.Data["unregistered_online_boards"], name)
+	}
+
+	// Still admin-only.
+	assert.Equal(t, http.StatusForbidden, env.do(http.MethodGet, "/api/remote/admin/boards", memberToken, "").Status)
+}

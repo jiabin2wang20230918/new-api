@@ -32,12 +32,13 @@ import { RemoteTicketKeyCard } from './components/remote-ticket-key-card'
 
 function RegisterBoardButton() {
   const { t } = useTranslation()
-  const { setOpen, setCurrentRow } = useRemoteBoards()
+  const { setOpen, setCurrentRow, setCreateBoardId } = useRemoteBoards()
   return (
     <Button
       size='sm'
       onClick={() => {
         setCurrentRow(null)
+        setCreateBoardId('')
         setOpen('create')
       }}
     >
