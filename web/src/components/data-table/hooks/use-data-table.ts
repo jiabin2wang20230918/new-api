@@ -388,9 +388,16 @@ export function useDataTable<TData>(options: UseDataTableOptions<TData>) {
       columnSizing,
       rowSelection,
       expanded,
-      columnFilters: options.columnFilters,
-      globalFilter: options.globalFilter,
       pagination,
+      // An explicit `undefined` would override TanStack's internal default
+      // (columnFilters: []) and crash readers such as the toolbar, so only
+      // controlled values are passed through.
+      ...(options.columnFilters === undefined
+        ? {}
+        : { columnFilters: options.columnFilters }),
+      ...(options.globalFilter === undefined
+        ? {}
+        : { globalFilter: options.globalFilter }),
     },
     enableRowSelection: options.enableRowSelection,
     enableSorting: resolvedEnableSorting,
