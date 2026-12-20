@@ -118,16 +118,84 @@ func (req *remoteBoardRequest) normalize() string {
 	return ""
 }
 
+// remoteBoardListItem is a registered board plus its live gateway state.
+// Online is null when the gateway could not be asked.
+type remoteBoardListItem struct {
+	model.RemoteBoardView
+	Online         *bool  `json:"online"`
+	ConnectedAt    int64  `json:"connected_at"`
+	RemoteAddr     string `json:"remote_addr"`
+	ActiveSessions int    `json:"active_sessions"`
+}
+
+// remoteBoardListPage keeps the usual page fields (page, page_size, total,
+// items) and adds the gateway view next to them.
+type remoteBoardListPage struct {
+	*common.PageInfo
+	GatewayStatus            string                             `json:"gateway_status"`
+	UnregisteredOnlineBoards []service.RemoteGatewayOnlineBoard `json:"unregistered_online_boards"`
+}
+
 func AdminListRemoteBoards(c *gin.Context) {
 	pageInfo := common.GetPageQuery(c)
+	type gatewayResult struct {
+		status string
+		boards []service.RemoteGatewayOnlineBoard
+	}
+	gatewayDone := make(chan gatewayResult, 1)
+	go func() {
+		status, boards := service.FetchRemoteGatewayOnlineBoards(c.Request.Context())
+		gatewayDone <- gatewayResult{status: status, boards: boards}
+	}()
 	boards, total, err := model.ListRemoteBoards(c.Query("keyword"), pageInfo.GetStartIdx(), pageInfo.GetPageSize())
 	if err != nil {
 		common.ApiError(c, err)
 		return
 	}
+	gateway := <-gatewayDone
+
+	online := make(map[string]service.RemoteGatewayOnlineBoard, len(gateway.boards))
+	for _, board := range gateway.boards {
+		online[board.BoardID] = board
+	}
+	items := make([]remoteBoardListItem, len(boards))
+	onPage := make(map[string]bool, len(boards))
+	for i, board := range boards {
+		items[i].RemoteBoardView = board
+		onPage[board.BoardId] = true
+		if gateway.status != service.RemoteGatewayStatusOK {
+			continue
+		}
+		live, isOnline := online[board.BoardId]
+		items[i].Online = &isOnline
+		items[i].ConnectedAt = live.ConnectedAt
+		items[i].RemoteAddr = live.RemoteAddr
+		items[i].ActiveSessions = live.ActiveSessions
+	}
+
+	unregistered := []service.RemoteGatewayOnlineBoard{}
+	var offPage []string
+	for _, board := range gateway.boards {
+		if !onPage[board.BoardID] {
+			offPage = append(offPage, board.BoardID)
+		}
+	}
+	if len(offPage) > 0 {
+		registered, err := model.FilterRegisteredRemoteBoardIDs(offPage)
+		if err != nil {
+			common.ApiError(c, err)
+			return
+		}
+		for _, board := range gateway.boards {
+			if !onPage[board.BoardID] && !registered[board.BoardID] {
+				unregistered = append(unregistered, board)
+			}
+		}
+	}
+
 	pageInfo.SetTotal(int(total))
-	pageInfo.SetItems(boards)
-	common.ApiSuccess(c, pageInfo)
+	pageInfo.SetItems(items)
+	common.ApiSuccess(c, remoteBoardListPage{PageInfo: pageInfo, GatewayStatus: gateway.status, UnregisteredOnlineBoards: unregistered})
 }
 
 func AdminCreateRemoteBoard(c *gin.Context) {

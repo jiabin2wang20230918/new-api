@@ -35,6 +35,15 @@ export const REMOTE_BOARD_STATUSES: Record<
   [REMOTE_BOARD_STATUS.DISABLED]: { labelKey: 'Disabled', variant: 'neutral' },
 }
 
+// How often the board list re-checks the gateway's live connection state.
+export const REMOTE_BOARDS_REFETCH_INTERVAL_MS = 30_000
+
+export const REMOTE_GATEWAY_STATUS = {
+  OK: 'ok',
+  UNCONFIGURED: 'unconfigured',
+  UNREACHABLE: 'unreachable',
+} as const
+
 export const REMOTE_BOARD_VALIDATION = {
   BOARD_ID_MAX_LENGTH: 64,
   BOARD_ID_PATTERN: /^[A-Za-z0-9._-]+$/,

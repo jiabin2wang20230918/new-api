@@ -32,6 +32,22 @@ export type RemoteBoard = {
   assigned_user_id: number // 0 when unassigned
   assigned_username: string
   assigned_time: number
+  // Live gateway state. online is null when the gateway could not be asked;
+  // the other live fields are absent on create/update responses.
+  online?: boolean | null
+  connected_at?: number // unix seconds, 0 when unknown or offline
+  remote_addr?: string
+  active_sessions?: number
+}
+
+export type RemoteGatewayStatus = 'ok' | 'unconfigured' | 'unreachable'
+
+// A board the gateway reports as connected but that is not registered.
+export type RemoteGatewayOnlineBoard = {
+  board_id: string
+  connected_at: number // unix seconds, 0 when unknown
+  remote_addr: string
+  active_sessions: number
 }
 
 export type RemoteBoardAssignment = {
@@ -67,6 +83,11 @@ export interface PageData<T> {
   page_size: number
   total: number
   items: T[]
+}
+
+export interface RemoteBoardsPageData extends PageData<RemoteBoard> {
+  gateway_status?: RemoteGatewayStatus
+  unregistered_online_boards?: RemoteGatewayOnlineBoard[]
 }
 
 export interface GetRemoteBoardsParams {

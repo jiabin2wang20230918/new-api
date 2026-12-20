@@ -69,6 +69,8 @@ type RemoteBoardMutateDrawerProps = {
   open: boolean
   onOpenChange: (open: boolean) => void
   currentRow?: RemoteBoard
+  // Board ID prefilled when registering a new board.
+  initialBoardId?: string
 }
 
 export function RemoteBoardMutateDrawer(props: RemoteBoardMutateDrawerProps) {
@@ -87,9 +89,12 @@ export function RemoteBoardMutateDrawer(props: RemoteBoardMutateDrawerProps) {
     form.reset(
       props.currentRow
         ? remoteBoardToFormValues(props.currentRow)
-        : REMOTE_BOARD_FORM_DEFAULT_VALUES
+        : {
+            ...REMOTE_BOARD_FORM_DEFAULT_VALUES,
+            board_id: props.initialBoardId ?? '',
+          }
     )
-  }, [props.open, props.currentRow, form])
+  }, [props.open, props.currentRow, props.initialBoardId, form])
 
   const mutation = useMutation({
     mutationFn: async (values: RemoteBoardFormValues) => {

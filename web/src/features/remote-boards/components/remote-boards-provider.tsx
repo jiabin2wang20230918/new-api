@@ -27,6 +27,10 @@ type RemoteBoardsContextType = {
   setOpen: (value: RemoteBoardsDialogType | null) => void
   currentRow: RemoteBoard | null
   setCurrentRow: React.Dispatch<React.SetStateAction<RemoteBoard | null>>
+  // Board ID prefilled in the create drawer (e.g. a connected but
+  // unregistered board); empty for a blank form.
+  createBoardId: string
+  setCreateBoardId: (value: string) => void
 }
 
 const RemoteBoardsContext = React.createContext<RemoteBoardsContextType | null>(
@@ -36,9 +40,19 @@ const RemoteBoardsContext = React.createContext<RemoteBoardsContextType | null>(
 export function RemoteBoardsProvider(props: { children: React.ReactNode }) {
   const [open, setOpen] = useDialogState<RemoteBoardsDialogType>(null)
   const [currentRow, setCurrentRow] = useState<RemoteBoard | null>(null)
+  const [createBoardId, setCreateBoardId] = useState('')
 
   return (
-    <RemoteBoardsContext value={{ open, setOpen, currentRow, setCurrentRow }}>
+    <RemoteBoardsContext
+      value={{
+        open,
+        setOpen,
+        currentRow,
+        setCurrentRow,
+        createBoardId,
+        setCreateBoardId,
+      }}
+    >
       {props.children}
     </RemoteBoardsContext>
   )

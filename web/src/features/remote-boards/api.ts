@@ -21,10 +21,10 @@ import { api } from '@/lib/api'
 import type {
   ApiResponse,
   GetRemoteBoardsParams,
-  PageData,
   RemoteBoard,
   RemoteBoardAssignment,
   RemoteBoardCreatePayload,
+  RemoteBoardsPageData,
   RemoteBoardUpdatePayload,
   RemoteTicketKeyInfo,
 } from './types'
@@ -33,7 +33,7 @@ const BASE = '/api/remote/admin'
 
 export async function getRemoteBoards(
   params: GetRemoteBoardsParams = {}
-): Promise<ApiResponse<PageData<RemoteBoard>>> {
+): Promise<ApiResponse<RemoteBoardsPageData>> {
   const query = new URLSearchParams()
   query.set('p', String(params.p ?? 1))
   query.set('page_size', String(params.page_size ?? 20))

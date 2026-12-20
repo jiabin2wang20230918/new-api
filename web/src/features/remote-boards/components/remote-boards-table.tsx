@@ -18,6 +18,7 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { useQuery } from '@tanstack/react-query'
 import { getRouteApi } from '@tanstack/react-router'
+import { RefreshCw } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
 import {
@@ -26,19 +27,30 @@ import {
   DataTablePage,
   useDataTable,
 } from '@/components/data-table'
+import { Button } from '@/components/ui/button'
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from '@/components/ui/tooltip'
 import { useMediaQuery } from '@/hooks'
 import { useTableUrlState } from '@/hooks/use-table-url-state'
 import { createServerError } from '@/lib/server-error-message'
+import { cn } from '@/lib/utils'
 
 import { getRemoteBoards } from '../api'
-import { REMOTE_BOARD_STATUS, REMOTE_BOARDS_QUERY_KEY } from '../constants'
+import {
+  REMOTE_BOARD_STATUS,
+  REMOTE_BOARDS_QUERY_KEY,
+  REMOTE_BOARDS_REFETCH_INTERVAL_MS,
+} from '../constants'
 import { useRemoteBoardsColumns } from './remote-boards-columns'
+import { RemoteGatewayPanel } from './remote-gateway-panel'
 
 const route = getRouteApi('/_authenticated/remote-boards/')
 
 export function RemoteBoardsTable() {
   const { t } = useTranslation()
-  const columns = useRemoteBoardsColumns()
   const isMobile = useMediaQuery('(max-width: 640px)')
 
   const {
@@ -56,7 +68,7 @@ export function RemoteBoardsTable() {
 
   const keyword = globalFilter?.trim() ?? ''
 
-  const { data, isLoading, isFetching } = useQuery({
+  const { data, isLoading, isFetching, refetch } = useQuery({
     queryKey: [
       ...REMOTE_BOARDS_QUERY_KEY,
       pagination.pageIndex + 1,
@@ -75,10 +87,16 @@ export function RemoteBoardsTable() {
       return {
         items: result.data?.items ?? [],
         total: result.data?.total ?? 0,
+        gatewayStatus: result.data?.gateway_status,
+        unregisteredBoards: result.data?.unregistered_online_boards ?? [],
       }
     },
     placeholderData: (previousData) => previousData,
+    // Live connection state changes without any admin action.
+    refetchInterval: REMOTE_BOARDS_REFETCH_INTERVAL_MS,
   })
+
+  const columns = useRemoteBoardsColumns(data?.gatewayStatus)
 
   const { table } = useDataTable({
     data: data?.items ?? [],
@@ -95,23 +113,55 @@ export function RemoteBoardsTable() {
   })
 
   return (
-    <DataTablePage
-      table={table}
-      columns={columns}
-      isLoading={isLoading}
-      isFetching={isFetching}
-      emptyTitle={t('No remote boards found')}
-      emptyDescription={t('Register a board to get started.')}
-      skeletonKeyPrefix='remote-boards-skeleton'
-      applyHeaderSize
-      toolbarProps={{
-        searchPlaceholder: t('Filter by board ID or name...'),
-        searchDebounceMs: 500,
-      }}
-      getRowClassName={(row, helpers) => {
-        if (row.original.status === REMOTE_BOARD_STATUS.ACTIVE) return undefined
-        return helpers.isMobile ? DISABLED_ROW_MOBILE : DISABLED_ROW_DESKTOP
-      }}
-    />
+    <div className='flex h-full min-h-0 flex-col gap-3'>
+      <RemoteGatewayPanel
+        gatewayStatus={data?.gatewayStatus}
+        unregisteredBoards={data?.unregisteredBoards ?? []}
+      />
+      <div className='min-h-0 flex-1'>
+        <DataTablePage
+          table={table}
+          columns={columns}
+          isLoading={isLoading}
+          isFetching={isFetching}
+          emptyTitle={t('No remote boards found')}
+          emptyDescription={t('Register a board to get started.')}
+          skeletonKeyPrefix='remote-boards-skeleton'
+          applyHeaderSize
+          toolbarProps={{
+            searchPlaceholder: t('Filter by board ID or name...'),
+            searchDebounceMs: 500,
+            preActions: (
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <Button
+                      variant='ghost'
+                      size='icon'
+                      onClick={() => void refetch()}
+                      disabled={isFetching}
+                      aria-label={t('Refresh')}
+                      className='text-muted-foreground hover:text-foreground size-8'
+                    />
+                  }
+                >
+                  <RefreshCw
+                    aria-hidden='true'
+                    className={cn(isFetching && 'animate-spin')}
+                  />
+                </TooltipTrigger>
+                <TooltipContent>{t('Refresh')}</TooltipContent>
+              </Tooltip>
+            ),
+          }}
+          getRowClassName={(row, helpers) => {
+            if (row.original.status === REMOTE_BOARD_STATUS.ACTIVE) {
+              return undefined
+            }
+            return helpers.isMobile ? DISABLED_ROW_MOBILE : DISABLED_ROW_DESKTOP
+          }}
+        />
+      </div>
+    </div>
   )
 }
