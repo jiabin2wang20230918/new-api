@@ -27,6 +27,7 @@ import { REMOTE_BOARD_STATUSES } from '../constants'
 import type { RemoteBoard, RemoteGatewayStatus } from '../types'
 import { RemoteBoardConnectionCell } from './remote-board-connection-cell'
 import { RemoteBoardRowActions } from './remote-board-row-actions'
+import { RemoteBoardTerminalTokenCell } from './remote-board-terminal-token-cell'
 
 export function useRemoteBoardsColumns(
   gatewayStatus?: RemoteGatewayStatus
@@ -101,6 +102,14 @@ export function useRemoteBoardsColumns(
         )
       },
       size: 180,
+    },
+    {
+      id: 'terminal_token',
+      header: t('Terminal token'),
+      cell: ({ row }) => (
+        <RemoteBoardTerminalTokenCell summary={row.original.terminal_token} />
+      ),
+      size: 170,
     },
     {
       accessorKey: 'remark',

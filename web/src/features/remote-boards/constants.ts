@@ -18,6 +18,8 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import type { StatusBadgeProps } from '@/components/status-badge'
 
+import type { RemoteTerminalTokenState } from './types'
+
 export const REMOTE_BOARDS_QUERY_KEY = ['remote-boards'] as const
 export const REMOTE_TICKET_KEY_QUERY_KEY = ['remote-ticket-key'] as const
 
@@ -34,6 +36,33 @@ export const REMOTE_BOARD_STATUSES: Record<
   [REMOTE_BOARD_STATUS.ACTIVE]: { labelKey: 'Active', variant: 'success' },
   [REMOTE_BOARD_STATUS.DISABLED]: { labelKey: 'Disabled', variant: 'neutral' },
 }
+
+export const REMOTE_TERMINAL_TOKEN_QUERY_KEY = [
+  'remote-terminal-token',
+] as const
+
+// labelKey values are i18n keys; use t(config.labelKey) in components
+export const REMOTE_TERMINAL_TOKEN_STATES: Record<
+  RemoteTerminalTokenState,
+  Pick<StatusBadgeProps, 'variant'> & { labelKey: string }
+> = {
+  active: { labelKey: 'Valid', variant: 'success' },
+  expired: { labelKey: 'Expired', variant: 'warning' },
+  none: { labelKey: 'No token', variant: 'neutral' },
+}
+
+// Expiry presets offered when issuing a terminal token; values follow the
+// access token presets so resolveAccessTokenExpiry can convert them.
+export const REMOTE_TERMINAL_TOKEN_EXPIRY_OPTIONS = [
+  { value: '30d', labelKey: '30 days' },
+  { value: '90d', labelKey: '90 days' },
+  { value: '180d', labelKey: '180 days' },
+  { value: '1y', labelKey: '1 year' },
+  { value: 'never', labelKey: 'Never expires' },
+] as const
+
+export type RemoteTerminalTokenExpiry =
+  (typeof REMOTE_TERMINAL_TOKEN_EXPIRY_OPTIONS)[number]['value']
 
 // How often the board list re-checks the gateway's live connection state.
 export const REMOTE_BOARDS_REFETCH_INTERVAL_MS = 30_000

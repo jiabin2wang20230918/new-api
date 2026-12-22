@@ -47,6 +47,10 @@ var auditRouteActions = map[string]string{
 	"DELETE /api/user/:id/reset_passkey":               "user.reset_passkey",
 	"DELETE /api/user/:id/oauth/bindings/:provider_id": "user.oauth_unbind",
 
+	// 远程板卡终端令牌
+	"POST /api/remote/admin/terminal-tokens/:user_id":   "remote_terminal_token.issue",
+	"DELETE /api/remote/admin/terminal-tokens/:user_id": "remote_terminal_token.revoke",
+
 	// 系统设置（root）
 	"POST /api/option/payment_compliance":       "option.payment_compliance",
 	"POST /api/option/rest_model_ratio":         "option.reset_ratio",

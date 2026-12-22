@@ -26,6 +26,9 @@ import type {
   RemoteBoardCreatePayload,
   RemoteBoardsPageData,
   RemoteBoardUpdatePayload,
+  RemoteBoardUser,
+  RemoteTerminalTokenIssued,
+  RemoteTerminalTokenStatus,
   RemoteTicketKeyInfo,
 } from './types'
 
@@ -68,6 +71,44 @@ export async function assignRemoteBoard(
     user_id: userId,
     board_id: boardId,
   })
+  return res.data
+}
+
+// Matches live users by exact ID, or by username or display name.
+export async function searchRemoteBoardUsers(
+  keyword: string
+): Promise<ApiResponse<RemoteBoardUser[]>> {
+  const query = new URLSearchParams({ keyword })
+  const res = await api.get(`${BASE}/users?${query.toString()}`)
+  return res.data
+}
+
+export async function getRemoteTerminalTokens(
+  userId: number
+): Promise<ApiResponse<RemoteTerminalTokenStatus>> {
+  const res = await api.get(`${BASE}/terminal-tokens/${userId}`)
+  return res.data
+}
+
+// Requires an `admin.user.remote_token.issue` proof bound to userId. The
+// proof is single-use, so the auth-refresh interceptor must never replay this
+// request; it refreshes first instead.
+export async function issueRemoteTerminalToken(
+  userId: number,
+  data: { expires_at: number },
+  proofToken: string
+): Promise<ApiResponse<RemoteTerminalTokenIssued>> {
+  const res = await api.post(`${BASE}/terminal-tokens/${userId}`, data, {
+    headers: { 'X-Security-Proof': proofToken },
+    singleUseAuthorization: true,
+  })
+  return res.data
+}
+
+export async function revokeRemoteTerminalTokens(
+  userId: number
+): Promise<ApiResponse<{ revoked: number }>> {
+  const res = await api.delete(`${BASE}/terminal-tokens/${userId}`)
   return res.data
 }
 

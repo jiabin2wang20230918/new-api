@@ -29,6 +29,7 @@ import type { RemoteBoard } from '../types'
 import { RemoteBoardAssignDialog } from './remote-board-assign-dialog'
 import { RemoteBoardMutateDrawer } from './remote-board-mutate-drawer'
 import { useRemoteBoards } from './remote-boards-provider'
+import { RemoteTerminalTokenDialog } from './remote-terminal-token-dialog'
 
 export function RemoteBoardsDialogs() {
   const { t } = useTranslation()
@@ -93,6 +94,11 @@ export function RemoteBoardsDialogs() {
       />
       <RemoteBoardAssignDialog
         open={open === 'assign'}
+        onOpenChange={closeOnDismiss}
+        board={currentRow}
+      />
+      <RemoteTerminalTokenDialog
+        open={open === 'terminal-token'}
         onOpenChange={closeOnDismiss}
         board={currentRow}
       />

@@ -16,7 +16,14 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { Edit, Power, PowerOff, UserMinus, UserPlus } from 'lucide-react'
+import {
+  Edit,
+  KeyRound,
+  Power,
+  PowerOff,
+  UserMinus,
+  UserPlus,
+} from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
 import { DataTableRowActionMenu } from '@/components/data-table'
@@ -66,6 +73,14 @@ export function RemoteBoardRowActions(props: { board: RemoteBoard }) {
       </Tooltip>
 
       <DataTableRowActionMenu ariaLabel={t('Open menu')} modal={false}>
+        {isAssigned && (
+          <DropdownMenuItem onClick={() => openDialog('terminal-token')}>
+            {t('Terminal token')}
+            <DropdownMenuShortcut>
+              <KeyRound size={16} />
+            </DropdownMenuShortcut>
+          </DropdownMenuItem>
+        )}
         {isAssigned ? (
           <DropdownMenuItem onClick={() => openDialog('unassign')}>
             {t('Unassign user')}

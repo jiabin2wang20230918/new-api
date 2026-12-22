@@ -28,20 +28,18 @@ import { Dialog } from '@/components/dialog'
 import { Button } from '@/components/ui/button'
 import {
   Form,
-  FormControl,
   FormDescription,
   FormField,
   FormItem,
-  FormLabel,
   FormMessage,
 } from '@/components/ui/form'
-import { Input } from '@/components/ui/input'
 import { Spinner } from '@/components/ui/spinner'
 import { createServerError } from '@/lib/server-error-message'
 
 import { assignRemoteBoard } from '../api'
 import { REMOTE_BOARDS_QUERY_KEY } from '../constants'
 import type { RemoteBoard } from '../types'
+import { RemoteBoardUserPicker } from './remote-board-user-picker'
 
 type RemoteBoardAssignDialogProps = {
   open: boolean
@@ -49,7 +47,7 @@ type RemoteBoardAssignDialogProps = {
   board: RemoteBoard | null
 }
 
-type AssignFormValues = { user_id: string }
+type AssignFormValues = { user_id: number | null }
 
 export function RemoteBoardAssignDialog(props: RemoteBoardAssignDialogProps) {
   const { t } = useTranslation()
@@ -58,26 +56,26 @@ export function RemoteBoardAssignDialog(props: RemoteBoardAssignDialogProps) {
     () =>
       z.object({
         user_id: z
-          .string()
-          .trim()
-          .regex(/^[1-9]\d*$/, t('Enter a valid user ID')),
+          .number()
+          .nullable()
+          .refine((value) => value !== null, t('Select a user')),
       }),
     [t]
   )
   const form = useForm<AssignFormValues>({
     resolver: zodResolver(schema),
-    defaultValues: { user_id: '' },
+    defaultValues: { user_id: null },
   })
 
   useEffect(() => {
-    if (props.open) form.reset({ user_id: '' })
+    if (props.open) form.reset({ user_id: null })
   }, [props.open, form])
 
   const mutation = useMutation({
     mutationFn: async (values: AssignFormValues) => {
-      if (!props.board) return
+      if (!props.board || values.user_id === null) return
       const result = await assignRemoteBoard(
-        Number(values.user_id),
+        values.user_id,
         props.board.board_id
       )
       if (!result.success) {
@@ -128,19 +126,13 @@ export function RemoteBoardAssignDialog(props: RemoteBoardAssignDialogProps) {
           <FormField
             control={form.control}
             name='user_id'
-            render={({ field }) => (
+            render={({ field, fieldState }) => (
               <FormItem>
-                <FormLabel>{t('User ID')}</FormLabel>
-                <FormControl>
-                  <Input
-                    {...field}
-                    type='number'
-                    inputMode='numeric'
-                    min={1}
-                    step={1}
-                    autoComplete='off'
-                  />
-                </FormControl>
+                <RemoteBoardUserPicker
+                  value={field.value}
+                  onChange={(user) => field.onChange(user?.id ?? null)}
+                  invalid={fieldState.invalid}
+                />
                 <FormDescription>
                   {t('A user can be assigned to only one board at a time.')}
                 </FormDescription>
