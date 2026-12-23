@@ -126,6 +126,9 @@ type remoteBoardListItem struct {
 	ConnectedAt    int64  `json:"connected_at"`
 	RemoteAddr     string `json:"remote_addr"`
 	ActiveSessions int    `json:"active_sessions"`
+	// TerminalToken summarizes the assignee's remote terminal tokens; nil
+	// when the board is unassigned.
+	TerminalToken *model.RemoteTerminalTokenSummary `json:"terminal_token"`
 }
 
 // remoteBoardListPage keeps the usual page fields (page, page_size, total,
@@ -152,17 +155,33 @@ func AdminListRemoteBoards(c *gin.Context) {
 		common.ApiError(c, err)
 		return
 	}
+	assignees := make([]int, 0, len(boards))
+	for _, board := range boards {
+		if board.AssignedUserId > 0 {
+			assignees = append(assignees, board.AssignedUserId)
+		}
+	}
+	terminalTokens, err := model.ListRemoteTerminalTokens(assignees)
+	if err != nil {
+		common.ApiError(c, err)
+		return
+	}
 	gateway := <-gatewayDone
 
 	online := make(map[string]service.RemoteGatewayOnlineBoard, len(gateway.boards))
 	for _, board := range gateway.boards {
 		online[board.BoardID] = board
 	}
+	now := common.GetTimestamp()
 	items := make([]remoteBoardListItem, len(boards))
 	onPage := make(map[string]bool, len(boards))
 	for i, board := range boards {
 		items[i].RemoteBoardView = board
 		onPage[board.BoardId] = true
+		if board.AssignedUserId > 0 {
+			summary := model.SummarizeRemoteTerminalTokens(terminalTokens[board.AssignedUserId], now)
+			items[i].TerminalToken = &summary
+		}
 		if gateway.status != service.RemoteGatewayStatusOK {
 			continue
 		}
@@ -251,14 +270,30 @@ func AdminListRemoteBoardAssignments(c *gin.Context) {
 	common.ApiSuccess(c, assignments)
 }
 
+// AdminAssignRemoteBoard binds a user, named by user_id or by exact username,
+// to a board. user_id wins when both are given.
 func AdminAssignRemoteBoard(c *gin.Context) {
 	var req struct {
-		UserID  int    `json:"user_id"`
-		BoardID string `json:"board_id"`
+		UserID   int    `json:"user_id"`
+		Username string `json:"username"`
+		BoardID  string `json:"board_id"`
 	}
-	if err := common.DecodeJson(c.Request.Body, &req); err != nil || req.UserID <= 0 || strings.TrimSpace(req.BoardID) == "" {
+	if err := common.DecodeJson(c.Request.Body, &req); err != nil || req.UserID < 0 || strings.TrimSpace(req.BoardID) == "" {
 		common.ApiErrorT(c, "Invalid request body")
 		return
+	}
+	req.Username = strings.TrimSpace(req.Username)
+	if req.UserID == 0 {
+		if req.Username == "" {
+			common.ApiErrorT(c, "Invalid request body")
+			return
+		}
+		user, err := model.GetRemoteBoardUser(0, req.Username)
+		if err != nil {
+			remoteAdminError(c, err)
+			return
+		}
+		req.UserID = user.Id
 	}
 	assignment, err := model.AssignRemoteBoard(req.UserID, strings.TrimSpace(req.BoardID), c.GetInt("id"))
 	if err != nil {

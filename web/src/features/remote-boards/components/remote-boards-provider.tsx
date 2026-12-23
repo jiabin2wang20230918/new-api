@@ -16,8 +16,12 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import React, { useState } from 'react'
+import React, { useMemo, useState } from 'react'
 
+import {
+  SecureVerificationDialog,
+  useSecureVerification,
+} from '@/features/auth/secure-verification'
 import useDialogState from '@/hooks/use-dialog'
 
 import type { RemoteBoard, RemoteBoardsDialogType } from '../types'
@@ -31,6 +35,11 @@ type RemoteBoardsContextType = {
   // unregistered board); empty for a blank form.
   createBoardId: string
   setCreateBoardId: (value: string) => void
+  requestVerification: ReturnType<
+    typeof useSecureVerification
+  >['requestVerification']
+  /** True while the step-up dialog is showing; other dialogs yield to it. */
+  verificationActive: boolean
 }
 
 const RemoteBoardsContext = React.createContext<RemoteBoardsContextType | null>(
@@ -41,19 +50,36 @@ export function RemoteBoardsProvider(props: { children: React.ReactNode }) {
   const [open, setOpen] = useDialogState<RemoteBoardsDialogType>(null)
   const [currentRow, setCurrentRow] = useState<RemoteBoard | null>(null)
   const [createBoardId, setCreateBoardId] = useState('')
+  // The step-up dialog mounts once here; consumers only receive the proof.
+  const verification = useSecureVerification()
+  const requestVerification = verification.requestVerification
+  const verificationActive = verification.isActive
+
+  const value = useMemo(
+    () => ({
+      open,
+      setOpen,
+      currentRow,
+      setCurrentRow,
+      createBoardId,
+      setCreateBoardId,
+      requestVerification,
+      verificationActive,
+    }),
+    [
+      open,
+      setOpen,
+      currentRow,
+      createBoardId,
+      requestVerification,
+      verificationActive,
+    ]
+  )
 
   return (
-    <RemoteBoardsContext
-      value={{
-        open,
-        setOpen,
-        currentRow,
-        setCurrentRow,
-        createBoardId,
-        setCreateBoardId,
-      }}
-    >
+    <RemoteBoardsContext value={value}>
       {props.children}
+      <SecureVerificationDialog {...verification.dialogProps} />
     </RemoteBoardsContext>
   )
 }

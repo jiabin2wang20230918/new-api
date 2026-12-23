@@ -330,6 +330,10 @@ func SetApiRouter(router *gin.Engine) {
 				remoteAdminRoute.DELETE("/assignments/:user_id", controller.AdminUnassignRemoteBoard)
 				remoteAdminRoute.GET("/sessions", controller.AdminListRemoteSessions)
 				remoteAdminRoute.GET("/ticket-key", controller.AdminGetRemoteTicketKey)
+				remoteAdminRoute.GET("/users", controller.AdminSearchRemoteBoardUsers)
+				remoteAdminRoute.GET("/terminal-tokens/:user_id", controller.AdminGetRemoteTerminalTokens)
+				remoteAdminRoute.POST("/terminal-tokens/:user_id", middleware.CriticalRateLimit(), controller.AdminIssueRemoteTerminalToken)
+				remoteAdminRoute.DELETE("/terminal-tokens/:user_id", controller.AdminRevokeRemoteTerminalTokens)
 			}
 		}
 

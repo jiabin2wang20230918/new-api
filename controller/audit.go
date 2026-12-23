@@ -47,6 +47,9 @@ var auditContentTemplates = map[string]string{
 	"user.reset_passkey":        "Reset the user passkey",
 	"option.update":             "Updated system setting ${key}",
 
+	"remote_terminal_token.issue":  "Issued a remote terminal token for user ${username} (ID: ${id})",
+	"remote_terminal_token.revoke": "Revoked ${count} remote terminal tokens of user ${username} (ID: ${id})",
+
 	"option.passkey_domains":           "Updated Passkey domains: removed ${domains}; affected ${known}; unknown ${unknown}",
 	"option.passkey_domains_confirmed": "Confirmed removal of Passkey domains: ${domains}; affected ${known}; unknown ${unknown}",
 	"option.passkey_domains_blocked":   "Passkey domain change blocked: ${domains}; affected ${known}; unknown ${unknown}",

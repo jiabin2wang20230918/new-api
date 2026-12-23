@@ -495,6 +495,11 @@ const AUDIT_TEMPLATES: Record<string, string> = {
   'user.topup_complete': 'Completed top-up order for the user',
   'user.reset_passkey': 'Reset the user passkey',
   'user.oauth_unbind': 'Removed an OAuth binding for the user',
+  // Remote boards
+  'remote_terminal_token.issue':
+    'Issued a remote terminal token for user {{username}} (ID: {{id}})',
+  'remote_terminal_token.revoke':
+    'Revoked {{count}} remote terminal tokens of user {{username}} (ID: {{id}})',
   // System settings
   'option.update': 'Updated system setting {{key}}',
   'option.passkey_domains':

@@ -3,6 +3,7 @@ package model
 import (
 	"errors"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/QuantumNous/new-api/common"
@@ -343,4 +344,181 @@ func ListRemoteSessions(userID int, boardID string, offset, limit int) ([]Remote
 		return nil, 0, err
 	}
 	return sessions, total, nil
+}
+
+// RemoteBoardUser is the slice of a user the remote board admin works with
+// when picking or checking an assignee.
+type RemoteBoardUser struct {
+	Id          int    `json:"id"`
+	Username    string `json:"username"`
+	DisplayName string `json:"display_name"`
+	Role        int    `json:"role"`
+	Status      int    `json:"status"`
+	BoardId     string `json:"board_id"`
+}
+
+const remoteBoardUserSearchLimit = 20
+
+// SearchRemoteBoardUsers finds live users by exact id, or by username or
+// display name containing keyword, with their current board if any.
+func SearchRemoteBoardUsers(keyword string) ([]RemoteBoardUser, error) {
+	users := make([]RemoteBoardUser, 0)
+	keyword = strings.TrimSpace(keyword)
+	if keyword == "" {
+		return users, nil
+	}
+	pattern := "%" + keyword + "%"
+	query := DB.Model(&User{}).Select("id", "username", "display_name", "role", "status")
+	if id, err := strconv.Atoi(keyword); err == nil && id > 0 {
+		query = query.Where("id = ? OR username LIKE ? OR display_name LIKE ?", id, pattern, pattern)
+	} else {
+		query = query.Where("username LIKE ? OR display_name LIKE ?", pattern, pattern)
+	}
+	if err := query.Order("id asc").Limit(remoteBoardUserSearchLimit).Find(&users).Error; err != nil {
+		return nil, err
+	}
+	if len(users) == 0 {
+		return users, nil
+	}
+	userIDs := make([]int, len(users))
+	for i, user := range users {
+		userIDs[i] = user.Id
+	}
+	var assignments []RemoteBoardAssignment
+	if err := DB.Where("user_id IN ?", userIDs).Find(&assignments).Error; err != nil {
+		return nil, err
+	}
+	boards := make(map[int]string, len(assignments))
+	for _, assignment := range assignments {
+		boards[assignment.UserId] = assignment.BoardId
+	}
+	for i := range users {
+		users[i].BoardId = boards[users[i].Id]
+	}
+	return users, nil
+}
+
+// GetRemoteBoardUser loads a live (not deleted) user by id, or by exact
+// username when id is 0.
+func GetRemoteBoardUser(id int, username string) (*RemoteBoardUser, error) {
+	query := DB.Model(&User{}).Select("id", "username", "display_name", "role", "status")
+	switch {
+	case id > 0:
+		query = query.Where("id = ?", id)
+	case username != "":
+		query = query.Where("username = ?", username)
+	default:
+		return nil, ErrRemoteAssignmentUserAbsent
+	}
+	var user RemoteBoardUser
+	err := query.First(&user).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, ErrRemoteAssignmentUserAbsent
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &user, nil
+}
+
+// RemoteTerminalTokenScope is the only scope of a remote terminal token: an
+// access token whose whole grant is remote:connect, so it can do nothing but
+// open sessions on the owner's assigned board. Admins issue and revoke these
+// tokens for a user; tokens granting more than this are never touched.
+const RemoteTerminalTokenScope = "remote:connect"
+
+// remoteTerminalTokenScopes is the stored scopes value of a remote terminal
+// token. Scope lists are stored sorted and de-duplicated, so the single-scope
+// grant always serializes to exactly this string.
+var remoteTerminalTokenScopes = `["` + RemoteTerminalTokenScope + `"]`
+
+const (
+	RemoteTerminalTokenStatusNone    = "none"
+	RemoteTerminalTokenStatusActive  = "active"
+	RemoteTerminalTokenStatusExpired = "expired"
+)
+
+// RemoteTerminalTokenSummary is what the board list shows for an assignee:
+// active when at least one terminal token is unexpired (the access token
+// middleware rejects only expired or unknown tokens), expired when tokens
+// exist but all have expired, none otherwise. ExpiresAt is the latest expiry
+// of the active tokens, 0 when one of them never expires.
+type RemoteTerminalTokenSummary struct {
+	Status      string `json:"status"`
+	ActiveCount int    `json:"active_count"`
+	ExpiresAt   int64  `json:"expires_at"`
+}
+
+func SummarizeRemoteTerminalTokens(tokens []UserAccessToken, now int64) RemoteTerminalTokenSummary {
+	summary := RemoteTerminalTokenSummary{Status: RemoteTerminalTokenStatusNone}
+	if len(tokens) > 0 {
+		summary.Status = RemoteTerminalTokenStatusExpired
+	}
+	neverExpires := false
+	for _, token := range tokens {
+		if token.Expired(now) {
+			continue
+		}
+		summary.Status = RemoteTerminalTokenStatusActive
+		summary.ActiveCount++
+		neverExpires = neverExpires || token.ExpiresAt == 0
+		summary.ExpiresAt = max(summary.ExpiresAt, token.ExpiresAt)
+	}
+	if neverExpires {
+		summary.ExpiresAt = 0
+	}
+	return summary
+}
+
+// ListRemoteTerminalTokens returns the remote terminal tokens of each user,
+// newest first.
+func ListRemoteTerminalTokens(userIDs []int) (map[int][]UserAccessToken, error) {
+	byUser := make(map[int][]UserAccessToken, len(userIDs))
+	if len(userIDs) == 0 {
+		return byUser, nil
+	}
+	var tokens []UserAccessToken
+	if err := DB.Where("user_id IN ? AND scopes = ?", userIDs, remoteTerminalTokenScopes).
+		Order("created_at DESC").Order("id DESC").Find(&tokens).Error; err != nil {
+		return nil, err
+	}
+	for _, token := range tokens {
+		byUser[token.UserId] = append(byUser[token.UserId], token)
+	}
+	return byUser, nil
+}
+
+// CountOtherRemoteConnectTokens counts the user's access tokens that grant
+// remote:connect together with other scopes. They are not terminal tokens,
+// so the admin page neither lists nor revokes them, only reports how many
+// exist.
+func CountOtherRemoteConnectTokens(userID int) (int64, error) {
+	var count int64
+	err := DB.Model(&UserAccessToken{}).
+		Where("user_id = ? AND scopes <> ? AND scopes LIKE ?", userID, remoteTerminalTokenScopes, `%"`+RemoteTerminalTokenScope+`"%`).
+		Count(&count).Error
+	return count, err
+}
+
+// DeleteRemoteTerminalTokens hard-deletes every remote terminal token of the
+// user and returns the deleted rows.
+func DeleteRemoteTerminalTokens(userID int) ([]UserAccessToken, error) {
+	var tokens []UserAccessToken
+	err := DB.Transaction(func(tx *gorm.DB) error {
+		if err := lockForUpdate(tx).Where("user_id = ? AND scopes = ?", userID, remoteTerminalTokenScopes).Find(&tokens).Error; err != nil {
+			return err
+		}
+		if len(tokens) == 0 {
+			return nil
+		}
+		ids := make([]int, len(tokens))
+		for i, token := range tokens {
+			ids[i] = token.Id
+		}
+		return tx.Where("id IN ? AND user_id = ?", ids, userID).Delete(&UserAccessToken{}).Error
+	})
+	if err != nil {
+		return nil, err
+	}
+	return tokens, nil
 }

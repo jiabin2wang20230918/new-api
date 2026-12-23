@@ -402,3 +402,82 @@ func TestRemoteBoardAdminListGatewayOnlineState(t *testing.T) {
 	// Still admin-only.
 	assert.Equal(t, http.StatusForbidden, env.do(http.MethodGet, "/api/remote/admin/boards", memberToken, "").Status)
 }
+
+// VIP terminal onboarding on the admin board page: pick the customer by
+// username, see and revoke their remote terminal token. Only admins reach
+// these routes, and an access token can never issue a terminal token because
+// issuing needs a step-up proof that tokens cannot obtain.
+func TestRemoteBoardTerminalTokenAdminRoutes(t *testing.T) {
+	env := newRemoteTestEnv(t)
+	_, adminToken := env.user("remote-admin", common.RoleAdminUser, "remote_board:read", "remote_board:write")
+	_, memberToken := env.user("member", common.RoleCommonUser, "remote_board:read", "remote_board:write")
+	vipID, _ := env.user("vip-customer", common.RoleCommonUser, "profile:read", "remote:connect")
+	require.True(t, env.do(http.MethodPost, "/api/remote/admin/boards", adminToken, `{"board_id":"board-vip","name":"VIP"}`).Success)
+	tokensPath := "/api/remote/admin/terminal-tokens/" + strconv.Itoa(vipID)
+
+	// Non-admins are rejected on every new route, whatever scopes they hold.
+	for _, route := range []struct{ method, path string }{
+		{http.MethodGet, "/api/remote/admin/users?keyword=vip"},
+		{http.MethodGet, tokensPath},
+		{http.MethodPost, tokensPath},
+		{http.MethodDelete, tokensPath},
+	} {
+		assert.Equal(t, http.StatusForbidden, env.do(route.method, route.path, memberToken, `{}`).Status, route.method+" "+route.path)
+	}
+
+	// Search by username finds the customer and shows whether they have a board.
+	search := env.do(http.MethodGet, "/api/remote/admin/users?keyword=vip-cust", adminToken, "")
+	require.True(t, search.Success, search.Message)
+	found := search.RawData.([]any)
+	require.Len(t, found, 1)
+	assert.EqualValues(t, vipID, found[0].(map[string]any)["id"])
+	assert.Equal(t, "", found[0].(map[string]any)["board_id"])
+	assert.Empty(t, env.do(http.MethodGet, "/api/remote/admin/users?keyword=", adminToken, "").RawData)
+
+	// Assign by username; unknown usernames and empty bodies are refused.
+	assert.False(t, env.do(http.MethodPost, "/api/remote/admin/assignments", adminToken, `{"username":"nobody","board_id":"board-vip"}`).Success)
+	assert.False(t, env.do(http.MethodPost, "/api/remote/admin/assignments", adminToken, `{"board_id":"board-vip"}`).Success)
+	assigned := env.do(http.MethodPost, "/api/remote/admin/assignments", adminToken, `{"username":"vip-customer","board_id":"board-vip"}`)
+	require.True(t, assigned.Success, assigned.Message)
+	assert.EqualValues(t, vipID, assigned.Data["user_id"])
+	search = env.do(http.MethodGet, "/api/remote/admin/users?keyword="+strconv.Itoa(vipID), adminToken, "")
+	assert.Equal(t, "board-vip", search.RawData.([]any)[0].(map[string]any)["board_id"])
+
+	// The customer's broader token is not a terminal token: status none.
+	listToken := func() map[string]any {
+		list := env.do(http.MethodGet, "/api/remote/admin/boards?keyword=board-vip", adminToken, "")
+		require.True(t, list.Success)
+		return list.Data["items"].([]any)[0].(map[string]any)["terminal_token"].(map[string]any)
+	}
+	assert.Equal(t, "none", listToken()["status"])
+	status := env.do(http.MethodGet, tokensPath, adminToken, "")
+	require.True(t, status.Success, status.Message)
+	assert.EqualValues(t, 1, status.Data["other_connect_tokens"])
+
+	// A PAT reaches the issue handler but cannot supply the proof.
+	issued := env.do(http.MethodPost, tokensPath, adminToken, `{}`)
+	assert.Equal(t, http.StatusForbidden, issued.Status)
+	assert.Equal(t, "SECURITY_PROOF_REQUIRED", issued.Code)
+	var count int64
+	require.NoError(t, model.DB.Model(&model.UserAccessToken{}).Where("user_id = ?", vipID).Count(&count).Error)
+	assert.EqualValues(t, 1, count)
+
+	// A terminal-only token shows as active in the list and connects; the
+	// admin revoke removes it and the desktop client is refused afterwards.
+	suffix, err := common.GenerateRandomCharsKey(43)
+	require.NoError(t, err)
+	raw := model.AccessTokenPrefix + suffix
+	terminal := model.UserAccessToken{Name: "Remote terminal", TokenHash: model.AccessTokenFingerprint(raw), TokenHint: model.AccessTokenHint(raw)}
+	require.NoError(t, terminal.SetScopes([]string{model.RemoteTerminalTokenScope}))
+	require.NoError(t, model.CreateUserAccessToken(vipID, &terminal, service.AccessTokenMaxPerUser))
+	assert.Equal(t, "active", listToken()["status"])
+	require.True(t, env.do(http.MethodPost, "/api/remote/sessions", raw, `{}`).Success)
+
+	revoked := env.do(http.MethodDelete, tokensPath, adminToken, "")
+	require.True(t, revoked.Success, revoked.Message)
+	assert.EqualValues(t, 1, revoked.Data["revoked"])
+	assert.Equal(t, http.StatusUnauthorized, env.do(http.MethodPost, "/api/remote/sessions", raw, `{}`).Status)
+	assert.Equal(t, "none", listToken()["status"])
+	require.NoError(t, model.DB.Model(&model.UserAccessToken{}).Where("user_id = ?", vipID).Count(&count).Error)
+	assert.EqualValues(t, 1, count, "the customer's other token is kept")
+}

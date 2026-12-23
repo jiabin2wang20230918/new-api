@@ -38,6 +38,57 @@ export type RemoteBoard = {
   connected_at?: number // unix seconds, 0 when unknown or offline
   remote_addr?: string
   active_sessions?: number
+  // Summary of the assignee's remote terminal tokens; null when unassigned.
+  terminal_token?: RemoteTerminalTokenSummary | null
+}
+
+export type RemoteTerminalTokenState = 'none' | 'active' | 'expired'
+
+// A remote terminal token is an access token whose only scope is
+// remote:connect. expires_at is the latest expiry of the active tokens,
+// 0 when one of them never expires.
+export type RemoteTerminalTokenSummary = {
+  status: RemoteTerminalTokenState
+  active_count: number
+  expires_at: number
+}
+
+// A terminal token without its secret; only the last four characters remain.
+export type RemoteTerminalToken = {
+  id: number
+  name: string
+  token_hint: string
+  expires_at: number
+  expired: boolean
+  created_at: number
+  last_used_at: number
+  last_used_ip: string
+}
+
+export type RemoteTerminalTokenStatus = {
+  user_id: number
+  username: string
+  user_status: number
+  board_id: string
+  summary: RemoteTerminalTokenSummary
+  tokens: RemoteTerminalToken[]
+  // Tokens granting remote:connect along with other scopes; counted only.
+  other_connect_tokens: number
+}
+
+export type RemoteTerminalTokenIssued = {
+  token: string
+  item: RemoteTerminalToken
+}
+
+// An assignee candidate; board_id is empty when the user has no board.
+export type RemoteBoardUser = {
+  id: number
+  username: string
+  display_name: string
+  role: number
+  status: number
+  board_id: string
 }
 
 export type RemoteGatewayStatus = 'ok' | 'unconfigured' | 'unreachable'
@@ -117,3 +168,4 @@ export type RemoteBoardsDialogType =
   | 'assign'
   | 'unassign'
   | 'toggle-status'
+  | 'terminal-token'
