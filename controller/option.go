@@ -86,7 +86,9 @@ func GetOptions(c *gin.Context) {
 	optionValues := make(map[string]string)
 	common.OptionMapRWMutex.Lock()
 	for k, v := range common.OptionMap {
-		if k == "theme.frontend" || k == "billing_setting.billing_mode" || k == "billing_setting.billing_expr" || k == "ResendKeyConfigured" {
+		// Payment channel options embed secrets; they are served masked by
+		// GetPaymentChannelSettings instead.
+		if k == "theme.frontend" || k == "billing_setting.billing_mode" || k == "billing_setting.billing_expr" || k == "ResendKeyConfigured" || operation_setting.IsPaymentChannelOptionKey(k) {
 			continue
 		}
 		value := common.Interface2String(v)
@@ -210,6 +212,10 @@ func UpdateOption(c *gin.Context) {
 	default:
 		if isPaymentComplianceOptionKey(option.Key) {
 			common.ApiErrorT(c, "Compliance confirmation fields cannot be changed through the general settings API")
+			return
+		}
+		if operation_setting.IsPaymentChannelOptionKey(option.Key) {
+			common.ApiErrorT(c, "Payment channels cannot be changed through the general settings API")
 			return
 		}
 		// The request plugin API validates each instance config.

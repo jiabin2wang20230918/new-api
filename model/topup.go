@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"strings"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/logger"
@@ -23,6 +24,33 @@ type TopUp struct {
 	CreateTime      int64   `json:"create_time"`
 	CompleteTime    int64   `json:"complete_time"`
 	Status          string  `json:"status"`
+
+	// Channel orders (multi-channel Epay, BEpusdt). Money stays the base CNY
+	// amount that the credited quota follows; PayableAmount is what the buyer
+	// pays including a customer surcharge. Legacy orders leave these empty.
+	ChannelId     string  `json:"channel_id" gorm:"type:varchar(64);default:''"`
+	FeeAmount     float64 `json:"fee_amount" gorm:"type:decimal(12,2);not null;default:0"`
+	PayableAmount float64 `json:"payable_amount" gorm:"type:decimal(12,2);not null;default:0"`
+	// BEpusdt checkout details.
+	ExternalTradeId string `json:"external_trade_id" gorm:"type:varchar(128);default:''"`
+	WalletAddress   string `json:"wallet_address" gorm:"type:varchar(128);default:''"`
+	CryptoAmount    string `json:"crypto_amount" gorm:"type:varchar(64);default:''"`
+	ChainType       string `json:"chain_type" gorm:"type:varchar(32);default:''"`
+	ExpireAt        int64  `json:"expire_at" gorm:"not null;default:0"`
+}
+
+// ExpectedPaidAmount is the CNY amount the payment gateway must report.
+func (topUp *TopUp) ExpectedPaidAmount() float64 {
+	if topUp.PayableAmount > 0 {
+		return topUp.PayableAmount
+	}
+	return topUp.Money
+}
+
+// paidAmountMatches allows a one-cent difference for gateway rounding.
+func paidAmountMatches(expected float64, paid decimal.Decimal) bool {
+	diff := decimal.NewFromFloat(expected).Round(2).Sub(paid.Round(2)).Abs()
+	return diff.LessThanOrEqual(decimal.NewFromFloat(0.01))
 }
 
 const (
@@ -40,10 +68,13 @@ const (
 	PaymentProviderWaffo        = "waffo"
 	PaymentProviderWaffoPancake = "waffo_pancake"
 	PaymentProviderBalance      = "balance"
+	PaymentProviderBepusdt      = "bepusdt"
 )
 
 var (
-	ErrPaymentMethodMismatch = errors.New("payment method mismatch")
+	ErrPaymentMethodMismatch  = errors.New("payment method mismatch")
+	ErrPaymentChannelMismatch = errors.New("payment channel mismatch")
+	ErrPaymentAmountMismatch  = errors.New("payment amount mismatch")
 	ErrTopUpNotFound         = errors.New("topup not found")
 	ErrTopUpStatusInvalid    = errors.New("topup status invalid")
 	// The quota errors reach the web console, so they carry message keys.
@@ -174,9 +205,16 @@ func UpdatePendingTopUpStatus(tradeNo string, expectedPaymentProvider string, ta
 // 在同一个事务内完成，因此同一订单的并发/重复回调（包括多实例部署下）最多充值一次。
 // alreadyDone=true 表示订单此前已完成，本次为幂等重复回调。
 // 进程内的 LockOrder 只是优化，正确性由本函数的数据库行锁保证。
-func RechargeEpay(tradeNo string, actualPaymentMethod string, callerIp string) (alreadyDone bool, err error) {
+//
+// callback 携带已验签回调证明的内容：验签所用的通道（空为旧版单网关）与实付金额，
+// 二者必须与订单一致才会入账。
+func RechargeEpay(tradeNo string, actualPaymentMethod string, callerIp string, callback EpayCallbackCheck) (alreadyDone bool, err error) {
 	if tradeNo == "" {
 		return false, errors.New("payment order number not provided")
+	}
+	paidMoney, moneyErr := decimal.NewFromString(strings.TrimSpace(callback.PaidMoney))
+	if moneyErr != nil {
+		return false, ErrPaymentAmountMismatch
 	}
 
 	refCol := "`trade_no`"
@@ -193,12 +231,18 @@ func RechargeEpay(tradeNo string, actualPaymentMethod string, callerIp string) (
 		if topUp.PaymentProvider != PaymentProviderEpay {
 			return ErrPaymentMethodMismatch
 		}
+		if topUp.ChannelId != callback.ChannelId {
+			return ErrPaymentChannelMismatch
+		}
 		if topUp.Status == common.TopUpStatusSuccess {
 			alreadyDone = true
 			return nil
 		}
 		if topUp.Status != common.TopUpStatusPending {
 			return ErrTopUpStatusInvalid
+		}
+		if !paidAmountMatches(topUp.ExpectedPaidAmount(), paidMoney) {
+			return ErrPaymentAmountMismatch
 		}
 		if actualPaymentMethod != "" && topUp.PaymentMethod != actualPaymentMethod {
 			topUp.PaymentMethod = actualPaymentMethod
@@ -218,7 +262,7 @@ func RechargeEpay(tradeNo string, actualPaymentMethod string, callerIp string) (
 		return creditTopUpQuota(tx, topUp.UserId, quotaToAdd, nil)
 	})
 	if err != nil {
-		if !errors.Is(err, ErrTopUpNotFound) && !errors.Is(err, ErrPaymentMethodMismatch) && !errors.Is(err, ErrTopUpStatusInvalid) {
+		if !isExpectedTopUpCallbackError(err) {
 			common.SysError(common.LogText("epay topup failed: %s", err.Error()))
 		}
 		return false, err
@@ -229,8 +273,25 @@ func RechargeEpay(tradeNo string, actualPaymentMethod string, callerIp string) (
 	syncCreditUserQuotaCache(topUp.UserId, quotaToAdd, common.LogText("epay topup"))
 
 	common.SysLog(common.LogText("Epay top-up succeeded trade_no=%s user_id=%d quota_to_add=%d money=%.2f", topUp.TradeNo, topUp.UserId, quotaToAdd, topUp.Money))
-	RecordTopupLog(topUp.UserId, common.NewMessage("Online top-up succeeded, amount added: {{quota}}, payment amount: {{amount}}", map[string]any{"quota": logger.FormatQuota(quotaToAdd), "amount": fmt.Sprintf("%f", topUp.Money)}), callerIp, topUp.PaymentMethod, PaymentProviderEpay)
+	RecordTopupLog(topUp.UserId, common.NewMessage("Online top-up succeeded, amount added: {{quota}}, payment amount: {{amount}}", map[string]any{"quota": logger.FormatQuota(quotaToAdd), "amount": fmt.Sprintf("%f", topUp.ExpectedPaidAmount())}), callerIp, topUp.PaymentMethod, PaymentProviderEpay)
 	return false, nil
+}
+
+// EpayCallbackCheck is what a signature-verified Epay callback proves.
+type EpayCallbackCheck struct {
+	// ChannelId is the multi-channel Epay channel whose key verified the
+	// callback; empty means the legacy single gateway.
+	ChannelId string
+	// PaidMoney is the callback's money field.
+	PaidMoney string
+}
+
+func isExpectedTopUpCallbackError(err error) bool {
+	return errors.Is(err, ErrTopUpNotFound) ||
+		errors.Is(err, ErrPaymentMethodMismatch) ||
+		errors.Is(err, ErrPaymentChannelMismatch) ||
+		errors.Is(err, ErrPaymentAmountMismatch) ||
+		errors.Is(err, ErrTopUpStatusInvalid)
 }
 
 func Recharge(referenceId string, customerId string, callerIp string) (err error) {

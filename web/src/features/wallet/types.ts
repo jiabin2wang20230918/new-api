@@ -156,6 +156,62 @@ export interface TopupInfo {
   payment_compliance_confirmed?: boolean
   /** Current compliance terms version */
   payment_compliance_terms_version?: string
+  /** Whether any multi-channel Epay or BEpusdt channel is enabled */
+  enable_channel_topup?: boolean
+  /** Enabled multi-channel Epay and BEpusdt channels */
+  payment_channels?: PaymentChannel[]
+}
+
+/**
+ * A multi-channel Epay or BEpusdt USDT channel. Amounts are CNY; 0 disables
+ * a bound.
+ */
+export interface PaymentChannel {
+  id: string
+  name: string
+  provider: 'epay' | 'bepusdt'
+  channel_type?: 'wxpay' | 'alipay'
+  trade_type?: 'usdt.trc20' | 'usdt.bep20' | 'usdt.solana'
+  min_amount: number
+  max_amount: number
+  hide_amount_out_range: boolean
+  fee_policy: 'customer_surcharge' | 'merchant_absorb'
+  fee_rate: number
+  fixed_fee: number
+  sort_order: number
+}
+
+/**
+ * BEpusdt checkout details returned when a USDT order is created
+ */
+export interface BepusdtCheckout {
+  trade_no: string
+  bepusdt_trade_id: string
+  wallet_address: string
+  actual_usdt_amount: string
+  payable_cny: number
+  base_cny: number
+  fee_cny: number
+  chain_name: string
+  trade_type: string
+  expiration_time: number
+  expire_at: number
+  payment_url?: string
+}
+
+export type BepusdtPaymentResponse = ApiResponse<BepusdtCheckout | string>
+
+/**
+ * Status of one of the user's own top-up orders
+ */
+export interface TopupOrderStatus {
+  trade_no: string
+  status: 'pending' | 'success' | 'expired' | 'failed'
+  amount: number
+  money: number
+  fee_amount: number
+  payable_amount: number
+  expire_at: number
 }
 
 /**
@@ -184,6 +240,8 @@ export interface PaymentRequest {
   amount: number
   /** Payment method identifier */
   payment_method: string
+  /** Multi-channel Epay channel; replaces payment_method when set */
+  channel_id?: string
 }
 
 /**
@@ -247,7 +305,7 @@ export interface UserWalletData {
 /**
  * Topup record status
  */
-export type TopupStatus = 'success' | 'pending' | 'expired'
+export type TopupStatus = 'success' | 'pending' | 'expired' | 'failed'
 
 /**
  * Topup billing record

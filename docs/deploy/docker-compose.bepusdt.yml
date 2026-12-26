@@ -1,0 +1,39 @@
+# BEpusdt (https://github.com/v03413/bepusdt) next to new-api.
+#
+# new-api reaches BEpusdt at http://bepusdt:8080 over the shared Docker
+# network; BEpusdt's API is not published on a public interface. The admin
+# panel is only bound to 127.0.0.1 on the host — reach it through an SSH
+# tunnel (see docs/deploy/bepusdt.md).
+#
+# Usage:
+#   sudo mkdir -p /opt/bepusdt
+#   NEW_API_NETWORK=<name from `docker network ls`> \
+#     docker compose -f docs/deploy/docker-compose.bepusdt.yml up -d
+
+services:
+  bepusdt:
+    image: v03413/bepusdt:latest
+    container_name: bepusdt
+    restart: always
+    environment:
+      - TZ=Asia/Shanghai
+    volumes:
+      # SQLite database and runtime data
+      - /opt/bepusdt:/var/lib/bepusdt
+    ports:
+      # Loopback only: admin access through `ssh -L 8080:127.0.0.1:8080 <vps>`
+      - "127.0.0.1:8080:8080"
+    networks:
+      - new-api-network
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "3"
+
+networks:
+  new-api-network:
+    external: true
+    # Compose prefixes network names with the project name, for example
+    # new-api_new-api-network. Set NEW_API_NETWORK to the real name.
+    name: ${NEW_API_NETWORK:-new-api_new-api-network}

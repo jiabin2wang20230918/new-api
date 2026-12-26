@@ -26,9 +26,11 @@ import { getSelf } from '@/lib/api'
 
 import { AffiliateRewardsCard } from './components/affiliate-rewards-card'
 import { BillingHistoryDialog } from './components/dialogs/billing-history-dialog'
+import { BepusdtCheckoutDialog } from './components/dialogs/bepusdt-checkout-dialog'
 import { CreemConfirmDialog } from './components/dialogs/creem-confirm-dialog'
 import { PaymentConfirmDialog } from './components/dialogs/payment-confirm-dialog'
 import { TransferDialog } from './components/dialogs/transfer-dialog'
+import { channelLoadingKey } from './components/payment-channels-section'
 import { RechargeFormCard } from './components/recharge-form-card'
 import { SubscriptionPlansCard } from './components/subscription-plans-card'
 import { WalletStatsCard } from './components/wallet-stats-card'
@@ -41,11 +43,14 @@ import {
   useCreemPayment,
   useWaffoPayment,
   useWaffoPancakePayment,
+  useChannelBaseAmount,
+  useChannelPayment,
 } from './hooks'
 import {
   getDefaultPaymentType,
   getMinTopupAmount,
   dispatchSelectedPayment,
+  quotePaymentChannel,
 } from './lib'
 import type {
   UserWalletData,
@@ -53,6 +58,8 @@ import type {
   PresetAmount,
   CreemProduct,
   WaffoPayMethod,
+  PaymentChannel,
+  BepusdtCheckout,
 } from './types'
 
 interface WalletProps {
@@ -108,6 +115,20 @@ export function Wallet(props: WalletProps) {
   const { processing: waffoProcessing, processWaffoPayment } = useWaffoPayment()
   const { processing: pancakeProcessing, processWaffoPancakePayment } =
     useWaffoPancakePayment()
+  const { processing: channelProcessing, processChannelPayment } =
+    useChannelPayment()
+  const [selectedChannel, setSelectedChannel] = useState<PaymentChannel | null>(
+    null
+  )
+  const [bepusdtCheckout, setBepusdtCheckout] =
+    useState<BepusdtCheckout | null>(null)
+  const channelBaseAmount = useChannelBaseAmount(
+    topupAmount,
+    (topupInfo?.payment_channels?.length ?? 0) > 0
+  )
+  const selectedChannelQuote = selectedChannel
+    ? quotePaymentChannel(selectedChannel, channelBaseAmount)
+    : undefined
 
   // Fetch and refresh user data
   const fetchUser = useCallback(async () => {
@@ -172,6 +193,7 @@ export function Wallet(props: WalletProps) {
   // Handle payment method selection
   const handlePaymentMethodSelect = async (method: PaymentMethod) => {
     setSelectedPaymentMethod(method)
+    setSelectedChannel(null)
     setSelectedWaffoMethodIndex(null)
     setPaymentLoading(method.type)
 
@@ -190,8 +212,32 @@ export function Wallet(props: WalletProps) {
     }
   }
 
+  // Handle multi-channel Epay / BEpusdt channel selection
+  const handleChannelSelect = (channel: PaymentChannel) => {
+    if (topupAmount < getMinTopupAmount(topupInfo)) return
+    setSelectedChannel(channel)
+    setSelectedWaffoMethodIndex(null)
+    setSelectedPaymentMethod({
+      name: channel.name,
+      type: channel.channel_type ?? channel.provider,
+    })
+    setConfirmDialogOpen(true)
+  }
+
   // Handle payment confirmation
   const handlePaymentConfirm = async () => {
+    if (selectedChannel) {
+      setPaymentLoading(channelLoadingKey(selectedChannel))
+      try {
+        const result = await processChannelPayment(selectedChannel, topupAmount)
+        if (!result.ok) return
+        setConfirmDialogOpen(false)
+        if (result.checkout) setBepusdtCheckout(result.checkout)
+      } finally {
+        setPaymentLoading(null)
+      }
+      return
+    }
     if (!selectedPaymentMethod) return
 
     const success = await dispatchSelectedPayment(
@@ -254,6 +300,7 @@ export function Wallet(props: WalletProps) {
     index: number
   ) => {
     const loadingKey = `waffo-${index}`
+    setSelectedChannel(null)
     setSelectedPaymentMethod({
       name: method.name,
       type: PAYMENT_TYPES.WAFFO,
@@ -328,6 +375,8 @@ export function Wallet(props: WalletProps) {
                   enableWaffoPancakeTopup={
                     topupInfo?.enable_waffo_pancake_topup
                   }
+                  channelBaseAmount={channelBaseAmount}
+                  onChannelSelect={handleChannelSelect}
                 />
               </div>
 
@@ -357,12 +406,23 @@ export function Wallet(props: WalletProps) {
         onOpenChange={setConfirmDialogOpen}
         onConfirm={handlePaymentConfirm}
         topupAmount={topupAmount}
-        paymentAmount={paymentAmount}
+        paymentAmount={selectedChannelQuote?.payable ?? paymentAmount}
         paymentMethod={selectedPaymentMethod}
-        calculating={calculating}
-        processing={processing || waffoProcessing || pancakeProcessing}
+        calculating={selectedChannelQuote ? false : calculating}
+        processing={
+          processing || waffoProcessing || pancakeProcessing || channelProcessing
+        }
         discountRate={getDiscountRate()}
         usdExchangeRate={effectiveUsdExchangeRate}
+        feeBreakdown={selectedChannelQuote}
+      />
+
+      <BepusdtCheckoutDialog
+        checkout={bepusdtCheckout}
+        onOpenChange={(open) => {
+          if (!open) setBepusdtCheckout(null)
+        }}
+        onPaid={fetchUser}
       />
 
       <TransferDialog

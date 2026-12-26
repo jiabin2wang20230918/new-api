@@ -49,9 +49,11 @@ import type {
   PresetAmount,
   TopupInfo,
   CreemProduct,
+  PaymentChannel,
   WaffoPayMethod,
 } from '../types'
 import { CreemProductsSection } from './creem-products-section'
+import { PaymentChannelsSection } from './payment-channels-section'
 
 interface RechargeFormCardProps {
   topupInfo: TopupInfo | null
@@ -81,6 +83,9 @@ interface RechargeFormCardProps {
   waffoMinTopup?: number
   onWaffoMethodSelect?: (method: WaffoPayMethod, index: number) => void
   enableWaffoPancakeTopup?: boolean
+  /** Base CNY amount used for payment channel ranges and fees */
+  channelBaseAmount?: number
+  onChannelSelect?: (channel: PaymentChannel) => void
 }
 
 export function RechargeFormCard({
@@ -111,6 +116,8 @@ export function RechargeFormCard({
   waffoMinTopup,
   onWaffoMethodSelect,
   enableWaffoPancakeTopup,
+  channelBaseAmount = 0,
+  onChannelSelect,
 }: RechargeFormCardProps) {
   const { t } = useTranslation()
   const [localAmount, setLocalAmount] = useState(topupAmount.toString())
@@ -130,11 +137,14 @@ export function RechargeFormCard({
     }
   }
 
+  const paymentChannels = topupInfo?.payment_channels ?? []
+  const hasPaymentChannels = paymentChannels.length > 0 && !!onChannelSelect
   const hasConfigurableTopup =
     topupInfo?.enable_online_topup ||
     topupInfo?.enable_stripe_topup ||
     enableWaffoTopup ||
-    enableWaffoPancakeTopup
+    enableWaffoPancakeTopup ||
+    hasPaymentChannels
   const hasAnyTopup = hasConfigurableTopup || enableCreemTopup
   const hasStandardPaymentMethods =
     Array.isArray(topupInfo?.pay_methods) && topupInfo.pay_methods.length > 0
@@ -323,7 +333,24 @@ export function RechargeFormCard({
                 </div>
               </div>
 
-              <div className='space-y-2.5 sm:space-y-3'>
+              {hasPaymentChannels && onChannelSelect && (
+                <PaymentChannelsSection
+                  channels={paymentChannels}
+                  baseAmount={channelBaseAmount}
+                  paymentLoading={paymentLoading}
+                  onSelect={onChannelSelect}
+                />
+              )}
+
+              <div
+                className={cn(
+                  'space-y-2.5 sm:space-y-3',
+                  hasPaymentChannels &&
+                    !hasStandardPaymentMethods &&
+                    !hasWaffoPaymentMethods &&
+                    'hidden'
+                )}
+              >
                 <Label className='text-muted-foreground text-xs font-medium tracking-wider uppercase'>
                   {t('Payment Method')}
                 </Label>

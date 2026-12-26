@@ -110,6 +110,9 @@ func isEpayWebhookConfigured() bool {
 	return strings.TrimSpace(operation_setting.EpayKey) != ""
 }
 
+// isEpayWebhookEnabled also stays open while multi-channel Epay channels are
+// configured, even disabled ones, so orders already placed on a channel can
+// still settle.
 func isEpayWebhookEnabled() bool {
-	return isEpayTopUpEnabled()
+	return isEpayTopUpEnabled() || (isPaymentComplianceConfirmed() && operation_setting.HasEpayChannels())
 }

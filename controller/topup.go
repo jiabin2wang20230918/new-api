@@ -29,9 +29,11 @@ func GetTopUpInfo(c *gin.Context) {
 
 	// 获取支付方式
 	payMethods := operation_setting.PayMethods
-	if !complianceConfirmed {
+	// Enabled multi-channel Epay channels replace the legacy Epay methods.
+	if !complianceConfirmed || legacyEpayPayMethodsHidden() {
 		payMethods = []map[string]string{}
 	}
+	paymentChannels := listPublicPaymentChannels()
 
 	// 如果启用了 Stripe 支付，添加到支付方法列表
 	if isStripeTopUpEnabled() {
@@ -100,6 +102,8 @@ func GetTopUpInfo(c *gin.Context) {
 
 	data := gin.H{
 		"enable_online_topup":              isEpayTopUpEnabled(),
+		"enable_channel_topup":             len(paymentChannels) > 0,
+		"payment_channels":                 paymentChannels,
 		"enable_stripe_topup":              isStripeTopUpEnabled(),
 		"enable_creem_topup":               isCreemTopUpEnabled(),
 		"enable_waffo_topup":               enableWaffo,
@@ -129,6 +133,9 @@ func GetTopUpInfo(c *gin.Context) {
 type EpayRequest struct {
 	Amount        int64  `json:"amount"`
 	PaymentMethod string `json:"payment_method"`
+	// ChannelId selects a multi-channel Epay channel. Without it the legacy
+	// single gateway and PaymentMethod apply.
+	ChannelId string `json:"channel_id"`
 }
 
 type AmountRequest struct {
@@ -224,6 +231,15 @@ func getTopUpQuota(amount int64) (int, error) {
 		quota = quota.Mul(decimal.NewFromFloat(common.QuotaPerUnit))
 	}
 	return common.WalletQuotaFromDecimalStrict(quota)
+}
+
+// topUpStoredAmount converts a requested amount into TopUp.Amount, which is
+// kept in currency units: a token-display request is divided back.
+func topUpStoredAmount(amount int64) int64 {
+	if operation_setting.GetQuotaDisplayType() == operation_setting.QuotaDisplayTypeTokens {
+		return decimal.NewFromInt(amount).Div(decimal.NewFromFloat(common.QuotaPerUnit)).IntPart()
+	}
+	return amount
 }
 
 func getMaxTopUpAmount() int64 {
@@ -330,9 +346,34 @@ func RequestEpay(c *gin.Context) {
 		return
 	}
 
-	if !operation_setting.ContainsPayMethod(req.PaymentMethod) {
-		paymentError(c, common.NewMessage("Payment method does not exist"))
-		return
+	// Legacy orders pay payMoney through the single gateway. Channel orders
+	// pay the base amount plus any customer surcharge through the channel's
+	// own merchant; the credited quota follows the base amount either way.
+	var client *epay.Client
+	paymentMethod := req.PaymentMethod
+	chargedMoney := payMoney
+	var feeAmount, payableAmount float64
+	if req.ChannelId != "" {
+		channel, ok := operation_setting.FindEpayChannel(req.ChannelId)
+		if !isPaymentComplianceConfirmed() || !ok || !channel.Enabled {
+			paymentError(c, common.NewMessage("Payment channel is unavailable"))
+			return
+		}
+		payMoney = round2(payMoney)
+		if !channel.AmountInRange(payMoney) {
+			paymentError(c, common.NewMessage("The top-up amount is outside the range supported by this payment channel"))
+			return
+		}
+		feeAmount, payableAmount = channel.Fee(payMoney)
+		chargedMoney = payableAmount
+		paymentMethod = channel.ChannelType
+		client = newEpayChannelClient(channel)
+	} else {
+		if !operation_setting.ContainsPayMethod(req.PaymentMethod) {
+			paymentError(c, common.NewMessage("Payment method does not exist"))
+			return
+		}
+		client = GetEpayClient()
 	}
 
 	callBackAddress := service.GetCallbackAddress()
@@ -340,48 +381,44 @@ func RequestEpay(c *gin.Context) {
 	notifyUrl, _ := url.Parse(callBackAddress + "/api/user/epay/notify")
 	tradeNo := fmt.Sprintf("%s%d", common.GetRandomString(6), time.Now().Unix())
 	tradeNo = fmt.Sprintf("USR%dNO%s", id, tradeNo)
-	client := GetEpayClient()
 	if client == nil {
 		paymentError(c, common.NewMessage("Payment information has not been configured by administrator"))
 		return
 	}
 	uri, params, err := client.Purchase(&epay.PurchaseArgs{
-		Type:           req.PaymentMethod,
+		Type:           paymentMethod,
 		ServiceTradeNo: tradeNo,
 		Name:           fmt.Sprintf("TUC%d", req.Amount),
-		Money:          strconv.FormatFloat(payMoney, 'f', 2, 64),
+		Money:          strconv.FormatFloat(chargedMoney, 'f', 2, 64),
 		Device:         epay.PC,
 		NotifyUrl:      notifyUrl,
 		ReturnUrl:      returnUrl,
 	})
 	if err != nil {
-		logger.LogError(c.Request.Context(), common.LogText("Epay failed to start payment user_id=%d trade_no=%s payment_method=%s amount=%d error=%q", id, tradeNo, req.PaymentMethod, req.Amount, err.Error()))
+		logger.LogError(c.Request.Context(), common.LogText("Epay failed to start payment user_id=%d trade_no=%s payment_method=%s amount=%d error=%q", id, tradeNo, paymentMethod, req.Amount, err.Error()))
 		paymentError(c, common.NewMessage("Failed to start payment"))
 		return
 	}
-	amount := req.Amount
-	if operation_setting.GetQuotaDisplayType() == operation_setting.QuotaDisplayTypeTokens {
-		dAmount := decimal.NewFromInt(int64(amount))
-		dQuotaPerUnit := decimal.NewFromFloat(common.QuotaPerUnit)
-		amount = dAmount.Div(dQuotaPerUnit).IntPart()
-	}
 	topUp := &model.TopUp{
 		UserId:          id,
-		Amount:          amount,
+		Amount:          topUpStoredAmount(req.Amount),
 		Money:           payMoney,
 		TradeNo:         tradeNo,
-		PaymentMethod:   req.PaymentMethod,
+		PaymentMethod:   paymentMethod,
 		PaymentProvider: model.PaymentProviderEpay,
 		CreateTime:      time.Now().Unix(),
 		Status:          common.TopUpStatusPending,
+		ChannelId:       req.ChannelId,
+		FeeAmount:       feeAmount,
+		PayableAmount:   payableAmount,
 	}
 	err = topUp.Insert()
 	if err != nil {
-		logger.LogError(c.Request.Context(), common.LogText("Epay failed to create top-up order user_id=%d trade_no=%s payment_method=%s amount=%d error=%q", id, tradeNo, req.PaymentMethod, req.Amount, err.Error()))
+		logger.LogError(c.Request.Context(), common.LogText("Epay failed to create top-up order user_id=%d trade_no=%s payment_method=%s amount=%d error=%q", id, tradeNo, paymentMethod, req.Amount, err.Error()))
 		paymentError(c, common.NewMessage("Failed to create order"))
 		return
 	}
-	logger.LogInfo(c.Request.Context(), common.LogText("Epay top-up order created user_id=%d trade_no=%s payment_method=%s amount=%d money=%.2f uri=%q params=%q", id, tradeNo, req.PaymentMethod, req.Amount, payMoney, uri, common.GetJsonString(params)))
+	logger.LogInfo(c.Request.Context(), common.LogText("Epay top-up order created user_id=%d trade_no=%s payment_method=%s channel_id=%s amount=%d money=%.2f uri=%q params=%q", id, tradeNo, paymentMethod, req.ChannelId, req.Amount, chargedMoney, uri, common.GetJsonString(params)))
 	c.JSON(http.StatusOK, gin.H{"message": "success", "data": params, "url": uri})
 }
 
@@ -461,7 +498,7 @@ func EpayNotify(c *gin.Context) {
 		_, _ = c.Writer.Write([]byte("fail"))
 		return
 	}
-	client := GetEpayClient()
+	client, channelId := resolveEpayCallbackClient(params)
 	if client == nil {
 		logger.LogError(c.Request.Context(), common.LogText("Epay client is not initialized path=%q client_ip=%s", c.Request.RequestURI, c.ClientIP()))
 		_, err := c.Writer.Write([]byte("fail"))
@@ -496,11 +533,18 @@ func EpayNotify(c *gin.Context) {
 		// 数据库行锁 + 事务内状态校验保证（多实例部署下同样安全）。
 		LockOrder(verifyInfo.ServiceTradeNo)
 		defer UnlockOrder(verifyInfo.ServiceTradeNo)
-		alreadyDone, err := model.RechargeEpay(verifyInfo.ServiceTradeNo, verifyInfo.Type, c.ClientIP())
+		alreadyDone, err := model.RechargeEpay(verifyInfo.ServiceTradeNo, verifyInfo.Type, c.ClientIP(), model.EpayCallbackCheck{
+			ChannelId: channelId,
+			PaidMoney: params["money"],
+		})
 		if err != nil {
 			switch {
 			case errors.Is(err, model.ErrTopUpNotFound):
 				logger.LogWarn(c.Request.Context(), common.LogText("Epay callback order not found trade_no=%s callback_type=%s client_ip=%s verify_info=%q", verifyInfo.ServiceTradeNo, verifyInfo.Type, c.ClientIP(), common.GetJsonString(verifyInfo)))
+			case errors.Is(err, model.ErrPaymentChannelMismatch):
+				logger.LogWarn(c.Request.Context(), common.LogText("Epay callback verified by a key that does not belong to the order trade_no=%s channel_id=%s client_ip=%s", verifyInfo.ServiceTradeNo, channelId, c.ClientIP()))
+			case errors.Is(err, model.ErrPaymentAmountMismatch):
+				logger.LogWarn(c.Request.Context(), common.LogText("Epay callback amount does not match the order trade_no=%s money=%q client_ip=%s", verifyInfo.ServiceTradeNo, params["money"], c.ClientIP()))
 			case errors.Is(err, model.ErrPaymentMethodMismatch):
 				logger.LogWarn(c.Request.Context(), common.LogText("Epay order payment gateway mismatch trade_no=%s callback_type=%s client_ip=%s", verifyInfo.ServiceTradeNo, verifyInfo.Type, c.ClientIP()))
 			case errors.Is(err, model.ErrTopUpStatusInvalid):

@@ -47,6 +47,8 @@ interface PaymentConfirmDialogProps {
   processing: boolean
   discountRate?: number
   usdExchangeRate?: number
+  /** Channel fee shown as top-up amount + fee = amount paid (CNY) */
+  feeBreakdown?: { base: number; fee: number; payable: number }
 }
 
 export function PaymentConfirmDialog({
@@ -60,6 +62,7 @@ export function PaymentConfirmDialog({
   processing,
   discountRate = DEFAULT_DISCOUNT_RATE,
   usdExchangeRate = 1,
+  feeBreakdown,
 }: PaymentConfirmDialogProps) {
   const { t } = useTranslation()
   const hasDiscount = discountRate > 0 && discountRate < 1 && paymentAmount > 0
@@ -111,6 +114,30 @@ export function PaymentConfirmDialog({
               </div>
             )}
           </div>
+
+          {feeBreakdown && feeBreakdown.fee > 0 && !calculating && (
+            <div
+              className='bg-muted/50 space-y-1.5 rounded-lg p-3 text-sm'
+              aria-label={t('Fee breakdown')}
+            >
+              <div className='flex items-center justify-between'>
+                <span className='text-muted-foreground'>
+                  {t('Recharge amount')}
+                </span>
+                <span>¥{formatCurrency(feeBreakdown.base)}</span>
+              </div>
+              <div className='flex items-center justify-between'>
+                <span className='text-muted-foreground'>
+                  {t('Payment fee')}
+                </span>
+                <span>+ ¥{formatCurrency(feeBreakdown.fee)}</span>
+              </div>
+              <div className='flex items-center justify-between border-t pt-1.5 font-semibold'>
+                <span>{t('Amount paid')}</span>
+                <span>¥{formatCurrency(feeBreakdown.payable)}</span>
+              </div>
+            </div>
+          )}
 
           {hasDiscount && !calculating && (
             <div className='bg-muted/50 rounded-lg p-3'>

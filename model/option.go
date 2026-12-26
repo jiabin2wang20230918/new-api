@@ -249,6 +249,9 @@ func validateOptionValue(key string, value string) error {
 	if err := operation_setting.ValidateModelSquareOption(key, value); err != nil {
 		return err
 	}
+	if err := operation_setting.ValidatePaymentChannelOption(key, value); err != nil {
+		return err
+	}
 	if key == "EmailProvider" || key == "ResendApiKey" || key == "ResendFrom" {
 		if key == "EmailProvider" && value != "smtp" && value != "resend" {
 			return common.NewMessage("Email sending method must be SMTP or Resend")
@@ -709,6 +712,10 @@ func updateOptionMap(key string, value string) (err error) {
 		err = operation_setting.AutomaticRetryStatusCodesFromString(value)
 	case "PayMethods":
 		err = operation_setting.UpdatePayMethodsByJsonString(value)
+	case operation_setting.EpayChannelsOptionKey:
+		err = operation_setting.UpdateEpayChannelsByJSON(value)
+	case operation_setting.BepusdtSettingOptionKey:
+		err = operation_setting.UpdateBepusdtSettingByJSON(value)
 	case "WaffoPayMethods":
 		// WaffoPayMethods is read directly from OptionMap via setting.GetWaffoPayMethods().
 		// The value is already stored in OptionMap at the top of this function (line: common.OptionMap[key] = value).

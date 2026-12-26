@@ -1,0 +1,511 @@
+package controller
+
+import (
+	"crypto/md5"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/Calcium-Ion/go-epay/epay"
+	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/model"
+	"github.com/QuantumNous/new-api/service"
+	"github.com/QuantumNous/new-api/setting/operation_setting"
+	"github.com/QuantumNous/new-api/setting/system_setting"
+	"github.com/gin-gonic/gin"
+	"github.com/shopspring/decimal"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+// setupPaymentChannelTest opens a migrated database (SQLite by default, or
+// TEST_PAYMENT_SQL_DSN for MySQL/PostgreSQL), confirms payment compliance and
+// prices 1 USD at 1 CNY so the base CNY amount equals the requested amount.
+// It returns the id of a user with zero quota.
+func setupPaymentChannelTest(t *testing.T) int {
+	t.Helper()
+	confirmPaymentComplianceForTest(t)
+	previousDB, previousLogDB := model.DB, model.LOG_DB
+	previousType, previousLogType := common.MainDatabaseType(), common.LogDatabaseType()
+	previousMaster, previousCache, previousRedis, previousSQLite := common.IsMasterNode, common.MemoryCacheEnabled, common.RedisEnabled, common.SQLitePath
+	previousOptionMap := common.OptionMap
+	previousQuotaPerUnit, previousPrice := common.QuotaPerUnit, operation_setting.Price
+	previousMinTopUp := operation_setting.MinTopUp
+	previousDisplayType := operation_setting.GetGeneralSetting().QuotaDisplayType
+	previousServerAddress := system_setting.ServerAddress
+	t.Cleanup(func() {
+		model.DB, model.LOG_DB = previousDB, previousLogDB
+		common.SetDatabaseTypes(previousType, previousLogType)
+		common.IsMasterNode, common.MemoryCacheEnabled, common.RedisEnabled, common.SQLitePath = previousMaster, previousCache, previousRedis, previousSQLite
+		common.OptionMap = previousOptionMap
+		common.QuotaPerUnit, operation_setting.Price = previousQuotaPerUnit, previousPrice
+		operation_setting.MinTopUp = previousMinTopUp
+		operation_setting.GetGeneralSetting().QuotaDisplayType = previousDisplayType
+		system_setting.ServerAddress = previousServerAddress
+		require.NoError(t, operation_setting.UpdateEpayChannelsByJSON(""))
+		require.NoError(t, operation_setting.UpdateBepusdtSettingByJSON(""))
+	})
+	t.Setenv("SQL_DSN", os.Getenv("TEST_PAYMENT_SQL_DSN"))
+	t.Setenv("LOG_SQL_DSN", "")
+	// model.InitDB only runs migrateDB on the master node; a non-master node
+	// would leave the fresh database without top_ups, options, or users.
+	common.IsMasterNode, common.MemoryCacheEnabled, common.RedisEnabled = true, false, false
+	common.SQLitePath = filepath.Join(t.TempDir(), "payment.db")
+	require.NoError(t, model.InitDB())
+	sqlDB, err := model.DB.DB()
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, sqlDB.Close()) })
+	model.LOG_DB = model.DB
+	common.SetLogDatabaseType(common.MainDatabaseType())
+	require.NoError(t, model.DB.AutoMigrate(&model.Log{}, &model.AuditLog{}))
+	for _, table := range []any{&model.TopUp{}, &model.Option{}, &model.Log{}} {
+		require.NoError(t, model.DB.Where("1 = 1").Delete(table).Error)
+	}
+
+	common.OptionMap = map[string]string{}
+	common.QuotaPerUnit = 500000
+	operation_setting.Price = 1
+	operation_setting.MinTopUp = 1
+	operation_setting.GetGeneralSetting().QuotaDisplayType = operation_setting.QuotaDisplayTypeUSD
+	system_setting.ServerAddress = "https://dashboard.example.com"
+
+	user := &model.User{Username: fmt.Sprintf("pay-%d", len(t.Name())), Status: common.UserStatusEnabled, Group: "default"}
+	require.NoError(t, model.DB.Create(user).Error)
+	t.Cleanup(func() { model.DB.Unscoped().Delete(user) })
+	return user.Id
+}
+
+func paymentChannelTestUserQuota(t *testing.T, userId int) int {
+	t.Helper()
+	var user model.User
+	require.NoError(t, model.DB.Select("quota").Where("id = ?", userId).First(&user).Error)
+	return user.Quota
+}
+
+func performPaymentChannelRequest(handler gin.HandlerFunc, method, target string, body string, userId int) *httptest.ResponseRecorder {
+	gin.SetMode(gin.TestMode)
+	recorder := httptest.NewRecorder()
+	ctx, _ := gin.CreateTestContext(recorder)
+	ctx.Request = httptest.NewRequest(method, target, strings.NewReader(body))
+	ctx.Request.Header.Set("Content-Type", "application/json")
+	ctx.Set("id", userId)
+	handler(ctx)
+	return recorder
+}
+
+func TestPaymentChannelFeeAndRange(t *testing.T) {
+	cases := []struct {
+		name        string
+		limits      operation_setting.PaymentChannelLimits
+		base        float64
+		wantFee     float64
+		wantPayable float64
+	}{
+		{"customer surcharge rounds to cents", operation_setting.PaymentChannelLimits{FeePolicy: operation_setting.FeePolicyCustomerSurcharge, FeeRate: 5.5, FixedFee: 0.3}, 103.5, 5.99, 109.49},
+		{"customer surcharge rounds half up", operation_setting.PaymentChannelLimits{FeePolicy: operation_setting.FeePolicyCustomerSurcharge, FeeRate: 3}, 0.5, 0.02, 0.52},
+		{"merchant absorbs the fee", operation_setting.PaymentChannelLimits{FeePolicy: operation_setting.FeePolicyMerchantAbsorb, FeeRate: 3, FixedFee: 1}, 100, 0, 100},
+		{"empty policy behaves as merchant absorb", operation_setting.PaymentChannelLimits{FeeRate: 3}, 100, 0, 100},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			fee, payable := tc.limits.Fee(tc.base)
+			assert.Equal(t, tc.wantFee, fee)
+			assert.Equal(t, tc.wantPayable, payable)
+		})
+	}
+
+	ranged := operation_setting.PaymentChannelLimits{MinAmount: 10, MaxAmount: 500}
+	assert.False(t, ranged.AmountInRange(9.99))
+	assert.True(t, ranged.AmountInRange(10))
+	assert.True(t, ranged.AmountInRange(500))
+	assert.False(t, ranged.AmountInRange(500.01))
+	assert.True(t, operation_setting.PaymentChannelLimits{}.AmountInRange(1_000_000))
+
+	err := operation_setting.ValidateEpayChannels([]operation_setting.EpayChannel{
+		{Id: "wx", Name: "WeChat", ChannelType: "wxpay", PaymentChannelLimits: operation_setting.PaymentChannelLimits{MinAmount: 50, MaxAmount: 10}},
+	})
+	require.EqualError(t, err, "Payment channel minimum amount cannot exceed the maximum amount")
+}
+
+func TestPaymentChannelSettingsMaskAndPreserveSecrets(t *testing.T) {
+	setupPaymentChannelTest(t)
+
+	save := func(body string) *httptest.ResponseRecorder {
+		return performPaymentChannelRequest(UpdatePaymentChannelSettings, http.MethodPut, "/api/option/payment_channels", body, 1)
+	}
+	first := save(`{
+		"epay_channels": [{"id":"wx-1","name":"WeChat 1","channel_type":"wxpay","enabled":true,"pay_address":"https://pay.example.com","epay_id":"1001","epay_key":"channel-secret-1"}],
+		"bepusdt": {"enabled":true,"api_url":"http://bepusdt:8080","api_token":"bepusdt-secret","channels":[{"id":"usdt-trc20","name":"USDT TRC20","trade_type":"usdt.trc20","enabled":true}]}
+	}`)
+	require.Equal(t, http.StatusOK, first.Code, first.Body.String())
+	assert.NotContains(t, first.Body.String(), "channel-secret-1")
+	assert.NotContains(t, first.Body.String(), "bepusdt-secret")
+	assert.Contains(t, first.Body.String(), `"epay_key_configured":true`)
+	assert.Contains(t, first.Body.String(), `"api_token_configured":true`)
+
+	// The masked form submits empty secrets; the stored ones must survive.
+	second := save(`{
+		"epay_channels": [{"id":"wx-1","name":"WeChat renamed","channel_type":"wxpay","enabled":true,"pay_address":"https://pay.example.com","epay_id":"1001","epay_key":""}],
+		"bepusdt": {"enabled":true,"api_url":"http://bepusdt:8080","api_token":"","channels":[{"id":"usdt-trc20","name":"USDT TRC20","trade_type":"usdt.trc20","enabled":true}]}
+	}`)
+	require.Equal(t, http.StatusOK, second.Code, second.Body.String())
+	channel, ok := operation_setting.FindEpayChannel("wx-1")
+	require.True(t, ok)
+	assert.Equal(t, "WeChat renamed", channel.Name)
+	assert.Equal(t, "channel-secret-1", channel.EpayKey)
+	assert.Equal(t, "bepusdt-secret", operation_setting.GetBepusdtSetting().ApiToken)
+
+	// The stored option survives a reload from the database.
+	require.NoError(t, operation_setting.UpdateEpayChannelsByJSON(""))
+	require.NoError(t, model.LoadOptionsFromDatabase())
+	channel, ok = operation_setting.FindEpayChannel("wx-1")
+	require.True(t, ok)
+	assert.Equal(t, "channel-secret-1", channel.EpayKey)
+
+	// Neither the generic option API nor the user top-up info leaks them.
+	options := performPaymentChannelRequest(GetOptions, http.MethodGet, "/api/option/", "", 1)
+	assert.NotContains(t, options.Body.String(), "channel-secret-1")
+	assert.NotContains(t, options.Body.String(), "bepusdt-secret")
+	rejected := performPaymentChannelRequest(UpdateOption, http.MethodPut, "/api/option/", `{"key":"EpayChannels","value":"[]"}`, 1)
+	assert.Contains(t, rejected.Body.String(), "Payment channels cannot be changed through the general settings API")
+	info := performPaymentChannelRequest(GetTopUpInfo, http.MethodGet, "/api/user/topup/info", "", 1)
+	for _, secret := range []string{"channel-secret-1", "bepusdt-secret", "pay.example.com", "1001", "bepusdt:8080"} {
+		assert.NotContains(t, info.Body.String(), secret)
+	}
+	assert.Contains(t, info.Body.String(), `"id":"wx-1"`)
+	assert.Contains(t, info.Body.String(), `"trade_type":"usdt.trc20"`)
+
+	// An enabled channel without any stored key is rejected.
+	invalid := save(`{"epay_channels":[{"id":"ali-1","name":"Alipay","channel_type":"alipay","enabled":true,"pay_address":"https://pay.example.com","epay_id":"1002"}],"bepusdt":{"channels":[]}}`)
+	assert.Contains(t, invalid.Body.String(), "needs a gateway URL, merchant ID, and merchant key")
+}
+
+func configureEpayChannelsForTest(t *testing.T) {
+	t.Helper()
+	channels := []operation_setting.EpayChannel{
+		{Id: "wx-1", Name: "WeChat 1", ChannelType: "wxpay", Enabled: true, PayAddress: "https://pay-one.example.com", EpayId: "1001", EpayKey: "key-one",
+			PaymentChannelLimits: operation_setting.PaymentChannelLimits{MinAmount: 10, MaxAmount: 500, FeePolicy: operation_setting.FeePolicyCustomerSurcharge, FeeRate: 3, FixedFee: 0.5}},
+		{Id: "ali-2", Name: "Alipay 2", ChannelType: "alipay", Enabled: true, PayAddress: "https://pay-two.example.com", EpayId: "2002", EpayKey: "key-two",
+			PaymentChannelLimits: operation_setting.PaymentChannelLimits{FeePolicy: operation_setting.FeePolicyMerchantAbsorb, FeeRate: 3}},
+	}
+	value, err := common.Marshal(channels)
+	require.NoError(t, err)
+	require.NoError(t, operation_setting.UpdateEpayChannelsByJSON(string(value)))
+}
+
+func signedEpayCallback(t *testing.T, key, pid, tradeNo, money string) url.Values {
+	t.Helper()
+	client, err := epay.NewClient(&epay.Config{PartnerID: pid, Key: key}, "https://pay.example.com")
+	require.NoError(t, err)
+	signed, err := client.SignParams(map[string]string{
+		"pid": pid, "type": "wxpay", "money": money, "name": "TUC100",
+		"out_trade_no": tradeNo, "trade_no": "GW" + tradeNo, "trade_status": epay.StatusTradeSuccess,
+	})
+	require.NoError(t, err)
+	values := url.Values{}
+	for k, v := range signed {
+		values.Set(k, v)
+	}
+	return values
+}
+
+func sendEpayCallback(values url.Values) string {
+	recorder := httptest.NewRecorder()
+	ctx, _ := gin.CreateTestContext(recorder)
+	ctx.Request = httptest.NewRequest(http.MethodPost, "/api/user/epay/notify", strings.NewReader(values.Encode()))
+	ctx.Request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	EpayNotify(ctx)
+	return recorder.Body.String()
+}
+
+func TestEpayChannelOrderSignsAndSettlesWithItsOwnKey(t *testing.T) {
+	userId := setupPaymentChannelTest(t)
+	configureEpayChannelsForTest(t)
+
+	t.Run("rejects an amount outside the channel range", func(t *testing.T) {
+		recorder := performPaymentChannelRequest(RequestEpay, http.MethodPost, "/api/user/pay", `{"amount":5,"channel_id":"wx-1"}`, userId)
+		assert.Contains(t, recorder.Body.String(), "outside the range supported by this payment channel")
+	})
+	t.Run("rejects an unknown channel", func(t *testing.T) {
+		recorder := performPaymentChannelRequest(RequestEpay, http.MethodPost, "/api/user/pay", `{"amount":100,"channel_id":"missing"}`, userId)
+		assert.Contains(t, recorder.Body.String(), "Payment channel is unavailable")
+	})
+
+	recorder := performPaymentChannelRequest(RequestEpay, http.MethodPost, "/api/user/pay", `{"amount":100,"channel_id":"wx-1"}`, userId)
+	require.Equal(t, http.StatusOK, recorder.Code)
+	var response struct {
+		Message string            `json:"message"`
+		Data    map[string]string `json:"data"`
+		Url     string            `json:"url"`
+	}
+	require.NoError(t, common.Unmarshal(recorder.Body.Bytes(), &response), recorder.Body.String())
+	require.Equal(t, "success", response.Message, recorder.Body.String())
+	assert.True(t, strings.HasPrefix(response.Url, "https://pay-one.example.com/"), response.Url)
+	assert.Equal(t, "1001", response.Data["pid"])
+	assert.Equal(t, "wxpay", response.Data["type"])
+	// 100 + 3% + 0.50 surcharge
+	assert.Equal(t, "103.50", response.Data["money"])
+	signer, err := epay.NewClient(&epay.Config{PartnerID: "1001", Key: "key-one"}, "https://pay-one.example.com")
+	require.NoError(t, err)
+	verified, err := signer.Verify(response.Data)
+	require.NoError(t, err)
+	assert.True(t, verified.VerifyStatus, "the order must be signed with the channel key")
+
+	tradeNo := response.Data["out_trade_no"]
+	order := model.GetTopUpByTradeNo(tradeNo)
+	require.NotNil(t, order)
+	assert.Equal(t, "wx-1", order.ChannelId)
+	assert.Equal(t, int64(100), order.Amount)
+	assert.Equal(t, 100.0, order.Money)
+	assert.Equal(t, 3.5, order.FeeAmount)
+	assert.Equal(t, 103.5, order.PayableAmount)
+
+	assert.Equal(t, "fail", sendEpayCallback(signedEpayCallback(t, "key-two", "1001", tradeNo, "103.50")), "another channel's key must not verify")
+	assert.Equal(t, "fail", sendEpayCallback(signedEpayCallback(t, "key-one", "1001", tradeNo, "100.00")), "the base amount is not the payable amount")
+	assert.Zero(t, paymentChannelTestUserQuota(t, userId))
+
+	// Duplicate concurrent callbacks credit the base amount exactly once.
+	paidCallback := signedEpayCallback(t, "key-one", "1001", tradeNo, "103.50")
+	var wg sync.WaitGroup
+	results := make([]string, 4)
+	for i := range results {
+		wg.Go(func() {
+			results[i] = sendEpayCallback(paidCallback)
+		})
+	}
+	wg.Wait()
+	assert.Equal(t, []string{"success", "success", "success", "success"}, results)
+	assert.Equal(t, 100*500000, paymentChannelTestUserQuota(t, userId))
+	assert.Equal(t, common.TopUpStatusSuccess, model.GetTopUpByTradeNo(tradeNo).Status)
+}
+
+func TestEpayLegacyOrderStillSettlesWithLegacyKey(t *testing.T) {
+	userId := setupPaymentChannelTest(t)
+	configureEpayChannelsForTest(t)
+	originalAddress, originalId, originalKey, originalMethods := operation_setting.PayAddress, operation_setting.EpayId, operation_setting.EpayKey, operation_setting.PayMethods
+	originalSignType := operation_setting.GetPaymentSetting().EpaySignType
+	t.Cleanup(func() {
+		operation_setting.PayAddress, operation_setting.EpayId, operation_setting.EpayKey, operation_setting.PayMethods = originalAddress, originalId, originalKey, originalMethods
+		operation_setting.GetPaymentSetting().EpaySignType = originalSignType
+	})
+	operation_setting.PayAddress, operation_setting.EpayId, operation_setting.EpayKey = "https://legacy.example.com", "9009", "legacy-key"
+	operation_setting.PayMethods = []map[string]string{{"type": "alipay", "name": "Alipay"}}
+	operation_setting.GetPaymentSetting().EpaySignType = operation_setting.EpaySignTypeMD5
+
+	require.NoError(t, (&model.TopUp{
+		UserId: userId, Amount: 2, Money: 2, TradeNo: "LEGACY-ORDER", PaymentMethod: "alipay",
+		PaymentProvider: model.PaymentProviderEpay, CreateTime: common.GetTimestamp(), Status: common.TopUpStatusPending,
+	}).Insert())
+
+	assert.Equal(t, "fail", sendEpayCallback(signedEpayCallback(t, "key-one", "9009", "LEGACY-ORDER", "2.00")), "a channel key cannot settle a legacy order")
+	assert.Equal(t, "success", sendEpayCallback(signedEpayCallback(t, "legacy-key", "9009", "LEGACY-ORDER", "2.00")))
+	assert.Equal(t, 2*500000, paymentChannelTestUserQuota(t, userId))
+}
+
+func TestEpusdtSignMatchesBepusdt(t *testing.T) {
+	md5Hex := func(s string) string { return fmt.Sprintf("%x", md5.Sum([]byte(s))) }
+	params := map[string]any{
+		"order_id":     "20250120001",
+		"amount":       103.5,
+		"trade_type":   "usdt.trc20",
+		"notify_url":   "https://example.com/notify",
+		"redirect_url": "",
+		"memo":         nil,
+		"status":       float64(2),
+		"signature":    "ignored",
+		"Zeta":         "upper case sorts first",
+	}
+	want := md5Hex("Zeta=upper case sorts first&amount=103.5&notify_url=https://example.com/notify&order_id=20250120001&status=2&trade_type=usdt.trc20" + "token-123")
+	assert.Equal(t, want, service.EpusdtSign(params, "token-123"))
+	assert.Equal(t, md5Hex("amount=100token"), service.EpusdtSign(map[string]any{"amount": float64(100)}, "token"))
+
+	params["signature"] = want
+	assert.True(t, service.VerifyEpusdtSignature(params, "token-123"))
+	params["amount"] = 103.6
+	assert.False(t, service.VerifyEpusdtSignature(params, "token-123"))
+}
+
+// newBepusdtServerForTest fakes BEpusdt's create-transaction endpoint and
+// checks each request signature with the API token.
+func newBepusdtServerForTest(t *testing.T, token string, amountJSON string) *httptest.Server {
+	t.Helper()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, service.BepusdtCreateTransactionPath, r.URL.Path)
+		body, err := io.ReadAll(r.Body)
+		require.NoError(t, err)
+		var payload map[string]any
+		require.NoError(t, common.Unmarshal(body, &payload))
+		if !service.VerifyEpusdtSignature(payload, token) {
+			_, _ = w.Write([]byte(`{"status_code":400,"message":"签名错误"}`))
+			return
+		}
+		assert.Equal(t, "CNY", payload["fiat"])
+		assert.Equal(t, "usdt.trc20", payload["trade_type"])
+		assert.Equal(t, "https://dashboard.example.com/api/user/bepusdt/notify", payload["notify_url"])
+		_, _ = fmt.Fprintf(w, `{"status_code":200,"message":"success","data":{"fiat":"CNY","trade_id":"trade-%s","order_id":%q,"amount":%v,"actual_amount":%s,"token":"TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t","expiration_time":1200,"status":1,"payment_url":"https://pay.example.com/pay/x"}}`,
+			payload["order_id"], payload["order_id"], payload["amount"], amountJSON)
+	}))
+	t.Cleanup(server.Close)
+	return server
+}
+
+func configureBepusdtForTest(t *testing.T, apiUrl string, token string) {
+	t.Helper()
+	setting := operation_setting.BepusdtSetting{
+		Enabled: true, ApiUrl: apiUrl, ApiToken: token,
+		Channels: []operation_setting.BepusdtChannel{
+			{Id: "usdt-trc20", Name: "USDT TRC20", TradeType: operation_setting.BepusdtTradeTypeTRC20, Enabled: true,
+				PaymentChannelLimits: operation_setting.PaymentChannelLimits{MinAmount: 10, FeePolicy: operation_setting.FeePolicyCustomerSurcharge, FeeRate: 1}},
+		},
+	}
+	value, err := common.Marshal(setting)
+	require.NoError(t, err)
+	require.NoError(t, operation_setting.UpdateBepusdtSettingByJSON(string(value)))
+}
+
+func TestCreateBepusdtTransactionParsesStringAndNumberAmounts(t *testing.T) {
+	for _, amountJSON := range []string{`"14.25"`, `14.25`} {
+		server := newBepusdtServerForTest(t, "token", amountJSON)
+		transaction, err := service.CreateBepusdtTransaction(t.Context(), server.URL+"/", "token", service.BepusdtCreateRequest{
+			OrderId: "ORDER-1", Amount: 101, TradeType: "usdt.trc20",
+			NotifyUrl: "https://dashboard.example.com/api/user/bepusdt/notify", RedirectUrl: "https://dashboard.example.com/wallet",
+		})
+		require.NoError(t, err, amountJSON)
+		assert.Equal(t, "14.25", transaction.ActualAmount)
+		assert.Equal(t, "101", transaction.Amount)
+		assert.Equal(t, "trade-ORDER-1", transaction.TradeId)
+		assert.Equal(t, int64(1200), transaction.ExpirationTime)
+	}
+	server := newBepusdtServerForTest(t, "server-token", `"1"`)
+	_, err := service.CreateBepusdtTransaction(t.Context(), server.URL, "wrong-token", service.BepusdtCreateRequest{OrderId: "ORDER-2", Amount: 1, TradeType: "usdt.trc20"})
+	require.ErrorContains(t, err, "status_code=400")
+}
+
+func signedBepusdtNotification(t *testing.T, token string, fields map[string]any) string {
+	t.Helper()
+	fields["signature"] = service.EpusdtSign(fields, token)
+	body, err := common.Marshal(fields)
+	require.NoError(t, err)
+	return string(body)
+}
+
+func TestBepusdtOrderAndNotifications(t *testing.T) {
+	userId := setupPaymentChannelTest(t)
+	const token = "bepusdt-token"
+	server := newBepusdtServerForTest(t, token, `"14.25"`)
+	configureBepusdtForTest(t, server.URL, token)
+
+	recorder := performPaymentChannelRequest(RequestBepusdtPay, http.MethodPost, "/api/user/bepusdt/pay", `{"amount":5,"channel_id":"usdt-trc20"}`, userId)
+	assert.Contains(t, recorder.Body.String(), "outside the range supported by this payment channel")
+
+	recorder = performPaymentChannelRequest(RequestBepusdtPay, http.MethodPost, "/api/user/bepusdt/pay", `{"amount":100,"channel_id":"usdt-trc20"}`, userId)
+	var created struct {
+		Message string `json:"message"`
+		Data    struct {
+			TradeNo          string  `json:"trade_no"`
+			BepusdtTradeId   string  `json:"bepusdt_trade_id"`
+			WalletAddress    string  `json:"wallet_address"`
+			ActualUsdtAmount string  `json:"actual_usdt_amount"`
+			PayableCny       float64 `json:"payable_cny"`
+			BaseCny          float64 `json:"base_cny"`
+			FeeCny           float64 `json:"fee_cny"`
+			ExpireAt         int64   `json:"expire_at"`
+		} `json:"data"`
+	}
+	require.NoError(t, common.Unmarshal(recorder.Body.Bytes(), &created), recorder.Body.String())
+	require.Equal(t, "success", created.Message, recorder.Body.String())
+	assert.Equal(t, 101.0, created.Data.PayableCny)
+	assert.Equal(t, 100.0, created.Data.BaseCny)
+	assert.Equal(t, 1.0, created.Data.FeeCny)
+	assert.Equal(t, "14.25", created.Data.ActualUsdtAmount)
+	assert.Equal(t, "TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t", created.Data.WalletAddress)
+	assert.Greater(t, created.Data.ExpireAt, common.GetTimestamp())
+	tradeNo := created.Data.TradeNo
+	order := model.GetTopUpByTradeNo(tradeNo)
+	require.NotNil(t, order)
+	assert.Equal(t, "trade-"+tradeNo, order.ExternalTradeId)
+	assert.Equal(t, "14.25", order.CryptoAmount)
+	assert.Equal(t, model.PaymentProviderBepusdt, order.PaymentProvider)
+
+	status := performPaymentChannelRequest(GetTopUpStatus, http.MethodGet, "/api/user/topup/status?trade_no="+tradeNo, "", userId)
+	assert.Contains(t, status.Body.String(), `"status":"pending"`)
+	foreign := performPaymentChannelRequest(GetTopUpStatus, http.MethodGet, "/api/user/topup/status?trade_no="+tradeNo, "", userId+1000)
+	assert.Contains(t, foreign.Body.String(), "Top-up order does not exist")
+
+	notify := func(body string) (int, string) {
+		recorder := httptest.NewRecorder()
+		ctx, _ := gin.CreateTestContext(recorder)
+		ctx.Request = httptest.NewRequest(http.MethodPost, "/api/user/bepusdt/notify", strings.NewReader(body))
+		ctx.Request.Header.Set("Content-Type", "application/json")
+		BepusdtNotify(ctx)
+		return recorder.Code, recorder.Body.String()
+	}
+	notification := func(status int, amount any) map[string]any {
+		return map[string]any{
+			"trade_id": "trade-" + tradeNo, "order_id": tradeNo, "amount": amount, "actual_amount": "14.25",
+			"token": "TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t", "block_transaction_id": "0xabc", "status": status,
+		}
+	}
+
+	code, body := notify(signedBepusdtNotification(t, "wrong-token", notification(service.BepusdtStatusPaid, 101)))
+	assert.Equal(t, http.StatusForbidden, code)
+	assert.Equal(t, "fail", body)
+
+	code, body = notify(signedBepusdtNotification(t, token, notification(service.BepusdtStatusWaiting, 101)))
+	assert.Equal(t, http.StatusOK, code)
+	assert.Equal(t, "ok", body)
+	assert.Equal(t, common.TopUpStatusPending, model.GetTopUpByTradeNo(tradeNo).Status)
+
+	code, _ = notify(signedBepusdtNotification(t, token, notification(service.BepusdtStatusPaid, 100)))
+	assert.Equal(t, http.StatusBadRequest, code, "paying the base amount instead of the payable amount must not credit")
+	assert.Zero(t, paymentChannelTestUserQuota(t, userId))
+
+	paid := signedBepusdtNotification(t, token, notification(service.BepusdtStatusPaid, 101))
+	var wg sync.WaitGroup
+	for range 3 {
+		wg.Go(func() {
+			code, body := notify(paid)
+			assert.Equal(t, http.StatusOK, code)
+			assert.Equal(t, "ok", body)
+		})
+	}
+	wg.Wait()
+	assert.Equal(t, 100*500000, paymentChannelTestUserQuota(t, userId))
+	assert.Equal(t, common.TopUpStatusSuccess, model.GetTopUpByTradeNo(tradeNo).Status)
+
+	// An expiry notification never undoes a completed order.
+	code, body = notify(signedBepusdtNotification(t, token, notification(service.BepusdtStatusExpired, 101)))
+	assert.Equal(t, http.StatusOK, code)
+	assert.Equal(t, "ok", body)
+	assert.Equal(t, common.TopUpStatusSuccess, model.GetTopUpByTradeNo(tradeNo).Status)
+
+	t.Run("expiry marks a pending order expired", func(t *testing.T) {
+		require.NoError(t, (&model.TopUp{
+			UserId: userId, Amount: 10, Money: 10, PayableAmount: 10, TradeNo: "BEPUSDT-EXPIRE", PaymentMethod: "usdt.trc20",
+			PaymentProvider: model.PaymentProviderBepusdt, CreateTime: common.GetTimestamp(), Status: common.TopUpStatusPending,
+		}).Insert())
+		fields := notification(service.BepusdtStatusExpired, 10)
+		fields["order_id"], fields["trade_id"] = "BEPUSDT-EXPIRE", ""
+		code, body := notify(signedBepusdtNotification(t, token, fields))
+		assert.Equal(t, http.StatusOK, code)
+		assert.Equal(t, "ok", body)
+		assert.Equal(t, common.TopUpStatusExpired, model.GetTopUpByTradeNo("BEPUSDT-EXPIRE").Status)
+	})
+}
+
+func TestBepusdtPaidAmountAcceptsNumberOrString(t *testing.T) {
+	for _, value := range []any{101.0, "101.00", " 101 "} {
+		amount, err := bepusdtPaidAmount(value)
+		require.NoError(t, err)
+		assert.True(t, amount.Equal(decimal.NewFromInt(101)), "%v", value)
+	}
+	_, err := bepusdtPaidAmount(nil)
+	require.Error(t, err)
+}

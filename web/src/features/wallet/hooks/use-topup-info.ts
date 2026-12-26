@@ -193,6 +193,9 @@ export function useTopupInfo() {
         waffo_pay_methods: parseWaffoPayMethods(
           response.data.waffo_pay_methods
         ),
+        payment_channels: Array.isArray(response.data.payment_channels)
+          ? response.data.payment_channels
+          : [],
       }
 
       setTopupInfo(processedData)

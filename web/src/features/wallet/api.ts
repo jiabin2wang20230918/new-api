@@ -39,6 +39,8 @@ import type {
   WaffoPaymentResponse,
   WaffoPancakePaymentRequest,
   WaffoPancakePaymentResponse,
+  BepusdtPaymentResponse,
+  TopupOrderStatus,
 } from './types'
 
 // ============================================================================
@@ -177,6 +179,32 @@ export async function requestWaffoPancakePayment(
 ): Promise<WaffoPancakePaymentResponse> {
   const res = await api.post('/api/user/waffo-pancake/pay', request, {
     skipBusinessError: true,
+  } as Record<string, unknown>)
+  return res.data
+}
+
+/**
+ * Create a BEpusdt USDT order on one of the configured networks
+ */
+export async function requestBepusdtPayment(request: {
+  amount: number
+  channel_id: string
+}): Promise<BepusdtPaymentResponse> {
+  const res = await api.post('/api/user/bepusdt/pay', request, {
+    skipBusinessError: true,
+  } as Record<string, unknown>)
+  return res.data
+}
+
+/**
+ * Poll the status of one of the current user's top-up orders
+ */
+export async function getTopupOrderStatus(
+  tradeNo: string
+): Promise<ApiResponse<TopupOrderStatus>> {
+  const res = await api.get('/api/user/topup/status', {
+    params: { trade_no: tradeNo },
+    disableDuplicate: true,
   } as Record<string, unknown>)
   return res.data
 }
