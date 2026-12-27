@@ -187,7 +187,7 @@ export function HeroTerminalDemo(props: HeroTerminalDemoProps) {
   const routeSteps = [
     { title: t('Users in China'), note: t('No VPN needed') },
     { title: 'TokenLink', note: t('Direct access from China') },
-    { title: t('Official models'), note: t('No multi-level proxies') },
+    { title: t('Official models'), note: t('Official channels') },
   ]
 
   const handleSelect = (index: number) => {

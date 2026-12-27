@@ -73,14 +73,14 @@ export const TOP_MODEL_VENDORS = [
     vendor: 'Google',
     model: 'Gemini',
     icon: 'Gemini.Color',
-    description: 'Official Gemini models, with no multi-level proxy relays.',
+    description: 'Official Gemini models, called through official channels.',
   },
   {
     id: 'anthropic',
     vendor: 'Anthropic',
     model: 'Claude',
     icon: 'Claude.Color',
-    description: 'Official Claude models, with no other models mixed in.',
+    description: 'Official Claude models, ready to use with Claude Code.',
   },
 ] as const
 

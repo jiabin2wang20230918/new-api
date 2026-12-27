@@ -43,39 +43,39 @@ export function Features(_props: FeaturesProps) {
   }[] = [
     {
       num: '01',
-      title: t('100% direct to official APIs'),
+      title: t('Official channels'),
       desc: t(
-        'Requests go straight to the official OpenAI, Google, and Anthropic APIs. No multi-level proxies upstream.'
+        'Calls reach OpenAI, Google, and Anthropic models through official channels. One account and one API key cover all three.'
       ),
       pills: TOP_MODEL_VENDORS.map((v) => ({ label: v.vendor, icon: v.icon })),
     },
     {
       num: '02',
-      title: t('No watered-down models'),
+      title: t('What you pick is what you get'),
       desc: t(
-        'We never mix in domestic Chinese models to pass them off as overseas models. When you choose GPT, Gemini, or Claude, you get the matching official model.'
+        'Choose GPT, Gemini, or Claude and you call the matching official model from that provider, under its official model name.'
       ),
       pills: TOP_MODEL_VENDORS.map((v) => ({ label: v.model, icon: v.icon })),
     },
     {
       num: '03',
-      title: t('Direct access from China, low latency'),
+      title: t('No VPN needed in China, multi-route acceleration'),
       desc: t(
-        'Direct access from China, backed by smart traffic scheduling and a high-concurrency architecture built to handle heavy load, effectively solving unstable connections and rate limiting. No VPN or proxy tools needed: users in China can use top overseas models directly.'
+        'Reachable directly from networks in China, with traffic scheduled across multiple routes to reduce dropped connections and lag. No VPN or extra proxy tools required.'
       ),
       pills: [
-        { label: t('Direct access from China') },
-        { label: t('Low latency') },
-        { label: t('Fast response') },
+        { label: t('No VPN needed') },
+        { label: t('Multi-route acceleration') },
+        { label: t('Transparent pay-as-you-go billing') },
       ],
     },
     {
       num: '04',
-      title: t('Dedicated mode'),
+      title: t('High concurrency and business needs'),
       desc: t(
-        'Besides standard usage, TokenLink also supports a dedicated mode. Dedicated mode requires SVIP.'
+        'Pay-as-you-go covers everyday personal use. For high concurrency or custom business needs, contact support to learn more.'
       ),
-      pills: [{ label: t('SVIP only') }],
+      pills: [{ label: t('Contact support') }],
     },
   ]
 
@@ -87,7 +87,9 @@ export function Features(_props: FeaturesProps) {
             {t('Why choose TokenLink')}
           </p>
           <h2 className='text-2xl leading-tight font-bold tracking-tight md:text-3xl'>
-            {t('Direct to official APIs, no detours, no watered-down models')}
+            {t(
+              'Official models, usable directly in China, pay only for what you use'
+            )}
           </h2>
         </AnimateInView>
 

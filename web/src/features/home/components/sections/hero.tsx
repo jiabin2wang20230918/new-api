@@ -17,14 +17,14 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { Link } from '@tanstack/react-router'
-import { ArrowRight, BookOpen } from 'lucide-react'
+import { ArrowRight, Check } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
 import { Button } from '@/components/ui/button'
-import { useStatus } from '@/hooks/use-status'
 import { getLobeIcon } from '@/lib/lobe-icon'
 
 import { TOP_MODEL_VENDORS } from '../../constants'
+import { DocsLinkButton } from '../docs-link-button'
 import { HeroTerminalDemo } from '../hero-terminal-demo'
 
 interface HeroProps {
@@ -34,37 +34,13 @@ interface HeroProps {
 
 export function Hero(props: HeroProps) {
   const { t } = useTranslation()
-  const { status } = useStatus()
-  const docsUrl =
-    (status?.docs_link as string | undefined) || 'https://docs.tokenlink.one'
 
-  const renderDocsButton = () => {
-    const isExternal = docsUrl.startsWith('http')
-    if (isExternal) {
-      return (
-        <Button
-          variant='outline'
-          className='group border-border/50 hover:border-border hover:bg-muted/50 inline-flex h-11 items-center gap-1.5 rounded-lg px-5 text-sm font-medium'
-          render={
-            <a href={docsUrl} target='_blank' rel='noopener noreferrer' />
-          }
-        >
-          <BookOpen className='text-muted-foreground/80 group-hover:text-foreground size-4 transition-colors duration-200' />
-          <span>{t('Docs')}</span>
-        </Button>
-      )
-    }
-    return (
-      <Button
-        variant='outline'
-        className='group border-border/50 hover:border-border hover:bg-muted/50 inline-flex h-11 items-center gap-1.5 rounded-lg px-5 text-sm font-medium'
-        render={<Link to={docsUrl} />}
-      >
-        <BookOpen className='text-muted-foreground/80 group-hover:text-foreground size-4 transition-colors duration-200' />
-        <span>{t('Docs')}</span>
-      </Button>
-    )
-  }
+  const lowBarrierPoints = [
+    t('Small top-ups'),
+    t('Pay as you go'),
+    t('No monthly fee'),
+    t('Wallet balance never expires'),
+  ]
 
   return (
     <section className='relative z-10 overflow-hidden px-6 pt-24 pb-16 md:pt-32 md:pb-24 lg:pt-36 lg:pb-28'>
@@ -98,17 +74,17 @@ export function Hero(props: HeroProps) {
               <span className='absolute inline-flex h-full w-full animate-ping rounded-full bg-blue-400 opacity-75' />
               <span className='relative inline-flex size-1.5 rounded-full bg-blue-500 dark:bg-blue-400' />
             </span>
-            <span>{t('AI Application Infrastructure Foundation')}</span>
+            <span>{t('One entry point, three official model families')}</span>
           </div>
 
           <h1
             className='landing-animate-fade-up text-[clamp(1.875rem,6vw,2.25rem)] leading-[1.2] font-bold tracking-tight text-balance lg:text-[2.25rem] xl:text-[2.5rem]'
             style={{ animationDelay: '60ms' }}
           >
-            {t('Smart AI model relay and aggregated routing,')}
+            {t('One entry point to')}
             <br />
             <span className='bg-gradient-to-r from-blue-400 via-violet-400 to-purple-500 bg-clip-text text-transparent'>
-              {t('direct to top overseas models')}
+              {t('official GPT, Gemini and Claude models')}
             </span>
           </h1>
           <p
@@ -116,7 +92,7 @@ export function Hero(props: HeroProps) {
             style={{ animationDelay: '120ms' }}
           >
             {t(
-              'Built on optimized route scheduling and unified protocol adaptation, we give individual developers and enterprises one-stop, highly stable, low-barrier AI API access. One normalized API standard lets you switch models in one click and migrate workloads seamlessly.'
+              'Works reliably from networks in China, no VPN needed. Start with a small top-up and pay only for what you use, with no monthly fee. Your wallet balance never expires, unlike subscriptions or API keys with an expiry date you set.'
             )}
           </p>
 
@@ -133,7 +109,7 @@ export function Hero(props: HeroProps) {
                   {t('Go to Dashboard')}
                   <ArrowRight className='ml-1.5 size-4 transition-transform duration-200 group-hover:translate-x-0.5' />
                 </Button>
-                {renderDocsButton()}
+                <DocsLinkButton>{t('Docs')}</DocsLinkButton>
               </>
             ) : (
               <>
@@ -141,7 +117,7 @@ export function Hero(props: HeroProps) {
                   className='group h-11 rounded-lg px-5 text-sm font-medium'
                   render={<Link to='/sign-up' />}
                 >
-                  {t('Get Started')}
+                  {t('Sign up and pay as you go')}
                   <ArrowRight className='ml-1.5 size-4 transition-transform duration-200 group-hover:translate-x-0.5' />
                 </Button>
                 <Button
@@ -151,10 +127,26 @@ export function Hero(props: HeroProps) {
                 >
                   {t('View Pricing')}
                 </Button>
-                {renderDocsButton()}
+                <DocsLinkButton>{t('Docs')}</DocsLinkButton>
               </>
             )}
           </div>
+
+          {/* Low-barrier trial points */}
+          <ul
+            className='landing-animate-fade-up text-muted-foreground mt-5 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs opacity-0'
+            style={{ animationDelay: '210ms' }}
+          >
+            {lowBarrierPoints.map((point) => (
+              <li key={point} className='flex items-center gap-1.5'>
+                <Check
+                  aria-hidden='true'
+                  className='size-3.5 text-emerald-600 dark:text-emerald-400'
+                />
+                {point}
+              </li>
+            ))}
+          </ul>
 
           {/* Primary offerings: the three overseas top model vendors */}
           <div
