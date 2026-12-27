@@ -34,7 +34,7 @@ export function Models() {
             {t('Models')}
           </p>
           <h2 className='text-2xl font-bold tracking-tight md:text-3xl'>
-            {t('What you pick is what you get')}
+            {t('You get exactly the official model you choose')}
           </h2>
         </AnimateInView>
 
