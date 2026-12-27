@@ -17,13 +17,12 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { cleanup, render, screen, within } from '@testing-library/react'
-import userEvent from '@testing-library/user-event'
+import { cleanup, render, screen } from '@testing-library/react'
 import { createInstance, type i18n as I18n } from 'i18next'
 import { I18nextProvider } from 'react-i18next'
 import { afterEach, beforeEach, expect, it } from 'vitest'
 
-import en from '@/i18n/locales/en.json'
+import zh from '@/i18n/locales/zh.json'
 import { STATUS_QUERY_KEY, type StatusData } from '@/lib/status-query'
 
 import { QuickStart } from '../sections/quick-start'
@@ -36,15 +35,12 @@ beforeEach(async () => {
   client = new QueryClient({
     defaultOptions: { queries: { enabled: false, retry: false } },
   })
-  // Match the app's interpolation settings (src/i18n/config.ts): React already
-  // escapes output, so i18next must not HTML-escape interpolated values such
-  // as the `/` in `Copy ~/.codex/config.toml`.
   i18n = createInstance()
   await i18n.init({
-    lng: 'en',
-    fallbackLng: 'en',
+    lng: 'zh',
+    fallbackLng: 'zh',
     nsSeparator: false,
-    resources: { en },
+    resources: { zh },
     interpolation: { escapeValue: false },
   })
 })
@@ -66,71 +62,23 @@ function renderQuickStart(status: StatusData) {
   )
 }
 
-it.each([
-  {
-    status: { server_address: 'https://api.example.com/' },
-    baseUrl: 'https://api.example.com',
-  },
-  { status: { server_address: '  ' }, baseUrl: 'https://tokenlink.one' },
-  { status: {}, baseUrl: 'https://tokenlink.one' },
-])(
-  'copies the Claude Code env vars without /v1 when server_address is $status.server_address',
-  async ({ status, baseUrl }) => {
-    const user = userEvent.setup()
-    renderQuickStart(status)
-    const card = screen.getByRole('article', { name: 'Claude Code' })
+it('points to the docs for client setup without inline config', () => {
+  const { container } = renderQuickStart({})
 
-    await user.click(
-      within(card).getByRole('button', { name: 'Copy ~/.zshrc · ~/.bashrc' })
+  expect(
+    screen.getByRole('heading', { level: 2, name: '常用工具接入见文档' })
+  ).toBeInTheDocument()
+  expect(
+    screen.getByText(
+      'Claude Code、Codex、Gemini CLI、Cherry Studio、Cursor、CC Switch 等客户端的具体配置见文档。'
     )
-
-    expect(await navigator.clipboard.readText()).toBe(
-      [
-        `export ANTHROPIC_BASE_URL="${baseUrl}"`,
-        'export ANTHROPIC_AUTH_TOKEN="sk-your-tokenlink-key"',
-      ].join('\n')
-    )
-  }
-)
-
-it('copies a Codex config whose base URL ends with /v1 and reads TOKENLINK_API_KEY', async () => {
-  const user = userEvent.setup()
-  renderQuickStart({ server_address: 'https://api.example.com/' })
-  const card = screen.getByRole('article', { name: 'Codex CLI' })
-
-  await user.click(
-    within(card).getByRole('button', { name: 'Copy ~/.codex/config.toml' })
-  )
-  expect(await navigator.clipboard.readText()).toBe(
-    [
-      '# ~/.codex/config.toml',
-      'model = "Model name copied from the console"',
-      'model_provider = "tokenlink"',
-      '[model_providers.tokenlink]',
-      'name = "TokenLink"',
-      'base_url = "https://api.example.com/v1"',
-      'env_key = "TOKENLINK_API_KEY"',
-      'wire_api = "responses"',
-    ].join('\n')
-  )
-
-  await user.click(within(card).getByRole('button', { name: 'Copy Shell' }))
-  expect(await navigator.clipboard.readText()).toBe(
-    'export TOKENLINK_API_KEY="sk-your-tokenlink-key"'
-  )
-})
-
-it('shows only the placeholder key and never the ANTHROPIC_API_KEY variable', () => {
-  const { container } = renderQuickStart({
-    server_address: 'https://api.example.com',
-  })
-
+  ).toBeInTheDocument()
+  // Setup details live in the docs: no code blocks, copy buttons, or keys.
+  expect(container.querySelector('pre, code')).toBeNull()
+  expect(screen.getAllByRole('button')).toHaveLength(1)
   const text = container.textContent ?? ''
-  expect(text).not.toContain('ANTHROPIC_API_KEY')
-  expect(text).toContain('ANTHROPIC_AUTH_TOKEN')
-  expect(new Set(text.match(/sk-[\w-]+/g))).toEqual(
-    new Set(['sk-your-tokenlink-key'])
-  )
+  expect(text).not.toMatch(/ANTHROPIC_|TOKENLINK_API_KEY|config\.toml|\/v1/)
+  expect(text).not.toMatch(/sk-[\w-]+/)
 })
 
 it.each([
@@ -138,6 +86,7 @@ it.each([
     status: { docs_link: 'https://docs.example.com' },
     href: 'https://docs.example.com',
   },
+  { status: { docs_link: '  ' }, href: 'https://docs.tokenlink.one' },
   { status: {}, href: 'https://docs.tokenlink.one' },
 ])(
   'links the full docs to $href when docs_link is $status.docs_link',
@@ -145,7 +94,7 @@ it.each([
     renderQuickStart(status)
 
     // Base UI Button keeps role="button" on the rendered <a>.
-    const link = screen.getByRole('button', { name: 'View full docs' })
+    const link = screen.getByRole('button', { name: '查看完整文档' })
     expect(link).toHaveAttribute('href', href)
     expect(link).toHaveAttribute('target', '_blank')
   }

@@ -35,10 +35,11 @@ interface HeroProps {
 export function Hero(props: HeroProps) {
   const { t } = useTranslation()
 
-  const lowBarrierPoints = [
-    t('Small top-ups'),
-    t('Pay as you go'),
-    t('No monthly fee'),
+  const sellingPoints = [
+    t('Official direct connection'),
+    t('No model swapping'),
+    t('Transparent billing'),
+    t('Data security'),
     t('Wallet balance never expires'),
   ]
 
@@ -74,21 +75,30 @@ export function Hero(props: HeroProps) {
               <span className='absolute inline-flex h-full w-full animate-ping rounded-full bg-blue-400 opacity-75' />
               <span className='relative inline-flex size-1.5 rounded-full bg-blue-500 dark:bg-blue-400' />
             </span>
-            <span>{t('One entry point, three official model families')}</span>
+            <span>{t('One entry point, official models')}</span>
           </div>
 
+          {/* break-keep stops CJK titles from splitting inside a word such as 官方 */}
           <h1
-            className='landing-animate-fade-up text-[clamp(1.875rem,6vw,2.25rem)] leading-[1.2] font-bold tracking-tight text-balance lg:text-[2.25rem] xl:text-[2.5rem]'
+            className='landing-animate-fade-up text-[clamp(1.875rem,6vw,2.25rem)] leading-[1.2] font-bold tracking-tight break-keep text-balance lg:text-[2.25rem] xl:text-[2.5rem]'
             style={{ animationDelay: '60ms' }}
           >
-            {t('One entry point to')}
+            {t('Official direct connection,')}
             <br />
             <span className='bg-gradient-to-r from-blue-400 via-violet-400 to-purple-500 bg-clip-text text-transparent'>
-              {t('official GPT, Gemini and Claude models')}
+              {t('no model swapping')}
             </span>
           </h1>
           <p
-            className='landing-animate-fade-up text-muted-foreground/80 mt-5 max-w-xl text-base leading-relaxed opacity-0 md:text-[15px]'
+            className='landing-animate-fade-up text-foreground/90 mt-4 max-w-xl text-lg leading-snug font-medium opacity-0 md:text-xl'
+            style={{ animationDelay: '90ms' }}
+          >
+            {t(
+              'Your existing code keeps working. Just change the address and key.'
+            )}
+          </p>
+          <p
+            className='landing-animate-fade-up text-muted-foreground/80 mt-3 max-w-xl text-base leading-relaxed opacity-0 md:text-[15px]'
             style={{ animationDelay: '120ms' }}
           >
             {t(
@@ -132,12 +142,12 @@ export function Hero(props: HeroProps) {
             )}
           </div>
 
-          {/* Low-barrier trial points */}
+          {/* Short selling points */}
           <ul
             className='landing-animate-fade-up text-muted-foreground mt-5 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs opacity-0'
             style={{ animationDelay: '210ms' }}
           >
-            {lowBarrierPoints.map((point) => (
+            {sellingPoints.map((point) => (
               <li key={point} className='flex items-center gap-1.5'>
                 <Check
                   aria-hidden='true'
@@ -148,7 +158,7 @@ export function Hero(props: HeroProps) {
             ))}
           </ul>
 
-          {/* Primary offerings: the three overseas top model vendors */}
+          {/* Primary offerings: current example model vendors */}
           <div
             className='landing-animate-fade-up mt-10 w-full max-w-xl opacity-0'
             style={{ animationDelay: '240ms' }}

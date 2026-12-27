@@ -64,7 +64,7 @@ function renderHero(isAuthenticated: boolean) {
 // The CTAs are <a> elements rendered through Base UI Button, which keeps
 // role="button" on them, so they are queried by that role and their href.
 
-it('sends visitors to sign-up with the pay-as-you-go call to action and low-barrier points', async () => {
+it('sends visitors to sign-up and leads with official direct connection and no model swapping', async () => {
   renderHero(false)
 
   const signUp = await screen.findByRole('button', {
@@ -73,17 +73,30 @@ it('sends visitors to sign-up with the pay-as-you-go call to action and low-barr
   expect(signUp).toHaveAttribute('href', '/sign-up')
   expect(screen.queryByRole('button', { name: 'Get Started' })).toBeNull()
   const title = screen.getByRole('heading', { level: 1 })
-  expect(title).toHaveTextContent('One entry point to')
-  expect(title).toHaveTextContent('official GPT, Gemini and Claude models')
-  const points = screen.getByText('Small top-ups').closest('ul') as HTMLElement
+  expect(title).toHaveTextContent('Official direct connection,')
+  expect(title).toHaveTextContent('no model swapping')
+  // The title must not present the example vendors as the complete supply.
+  expect(title).not.toHaveTextContent(/GPT|Gemini|Claude|three/i)
+  expect(
+    screen.getByText(
+      'Your existing code keeps working. Just change the address and key.'
+    )
+  ).toBeInTheDocument()
+  expect(
+    screen.getByText('One entry point, official models')
+  ).toBeInTheDocument()
+  const points = screen
+    .getByText('Transparent billing')
+    .closest('ul') as HTMLElement
   expect(
     within(points)
       .getAllByRole('listitem')
       .map((item) => item.textContent)
   ).toEqual([
-    'Small top-ups',
-    'Pay as you go',
-    'No monthly fee',
+    'Official direct connection',
+    'No model swapping',
+    'Transparent billing',
+    'Data security',
     'Wallet balance never expires',
   ])
   expect(screen.getByRole('button', { name: 'Docs' })).toHaveAttribute(

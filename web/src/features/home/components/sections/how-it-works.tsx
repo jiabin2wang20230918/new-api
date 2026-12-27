@@ -28,7 +28,9 @@ export function HowItWorks() {
     {
       num: '1',
       title: t('Sign up and create an API key'),
-      desc: t('After signing up, create an API key (token) in the console.'),
+      desc: t(
+        'After signing up, create an API key (token) in the console. You can create more than one.'
+      ),
       icon: <KeyRound className='size-6' strokeWidth={1.5} />,
     },
     {
@@ -43,7 +45,7 @@ export function HowItWorks() {
       num: '3',
       title: t('Paste the address and start'),
       desc: t(
-        'Enter the base URL and key in tools like Claude Code or Codex to call GPT, Gemini, and Claude.'
+        'Enter the address, key and model name in your tool to start. See the docs for client setup, and check every charge in the console usage logs.'
       ),
       icon: <Terminal className='size-6' strokeWidth={1.5} />,
     },

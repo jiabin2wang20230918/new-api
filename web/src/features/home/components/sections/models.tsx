@@ -34,7 +34,7 @@ export function Models() {
             {t('Models')}
           </p>
           <h2 className='text-2xl font-bold tracking-tight md:text-3xl'>
-            {t('Three top overseas model families, one direct entry point')}
+            {t('Official direct connection, no model swapping')}
           </h2>
         </AnimateInView>
 

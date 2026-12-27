@@ -28,8 +28,8 @@ export function Stats(_props: StatsProps) {
   const stats = [
     {
       id: 'models',
-      value: 'GPT · Gemini · Claude',
-      label: t('Three official model families, one entry point'),
+      value: t('Official direct connection'),
+      label: t('No model swapping'),
     },
     {
       id: 'china',
@@ -38,8 +38,8 @@ export function Stats(_props: StatsProps) {
     },
     {
       id: 'billing',
-      value: t('Pay as you go'),
-      label: t('No monthly fee, every charge itemized'),
+      value: t('Transparent billing'),
+      label: t('Pay as you go, every charge listed in usage logs'),
     },
     {
       id: 'balance',

@@ -43,17 +43,17 @@ export function Features(_props: FeaturesProps) {
   }[] = [
     {
       num: '01',
-      title: t('Official channels'),
+      title: t('Official direct connection'),
       desc: t(
-        'Calls reach OpenAI, Google, and Anthropic models through official channels. One account and one API key cover all three.'
+        'Requests go through official channels instead of being passed along a chain of proxies. One account and one API key are enough to get started.'
       ),
       pills: TOP_MODEL_VENDORS.map((v) => ({ label: v.vendor, icon: v.icon })),
     },
     {
       num: '02',
-      title: t('What you pick is what you get'),
+      title: t('No model swapping'),
       desc: t(
-        'Choose GPT, Gemini, or Claude and you call the matching official model from that provider, under its official model name.'
+        'The model you choose is the matching official model, under its official model name. No other model is used in its place.'
       ),
       pills: TOP_MODEL_VENDORS.map((v) => ({ label: v.model, icon: v.icon })),
     },
