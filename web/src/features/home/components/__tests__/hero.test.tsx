@@ -77,7 +77,7 @@ it('sends visitors to sign-up and leads with pure, never watered-down models', a
   expect(screen.queryByRole('button', { name: 'Get Started' })).toBeNull()
   const title = screen.getByRole('heading', { level: 1 })
   expect(title).toHaveTextContent('Pure models,')
-  expect(title).toHaveTextContent('never watered down.')
+  expect(title).toHaveTextContent(/never watered down$/)
   // The title must not present the example vendors as the complete supply.
   expect(title).not.toHaveTextContent(/GPT|Gemini|Claude|three/i)
   expect(
@@ -129,7 +129,7 @@ it('shows the exact Chinese title and three short tags when the language is zh',
 
   const title = await screen.findByRole('heading', { level: 1 })
   // The space between the two halves only exists for the accessible name.
-  expect(title).toHaveTextContent(/^纯血模型，\s?不掺水。$/)
+  expect(title).toHaveTextContent(/^纯血模型，\s?不掺水$/)
   const points = screen.getByText('100% 满血').closest('ul') as HTMLElement
   expect(
     within(points)

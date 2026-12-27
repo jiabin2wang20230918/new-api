@@ -84,7 +84,7 @@ export function Hero(props: HeroProps) {
           >
             <span>{t('Pure models,')}</span>{' '}
             <span className='bg-gradient-to-r from-blue-400 via-violet-400 to-purple-500 bg-clip-text text-transparent'>
-              {t('never watered down.')}
+              {t('never watered down')}
             </span>
           </h1>
           <p
