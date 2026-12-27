@@ -54,15 +54,15 @@ export function CTA(props: CTAProps) {
         animation='scale-in'
       >
         <h2 className='text-2xl leading-tight font-bold tracking-tight md:text-4xl'>
-          {t('Use directly from China')}
+          {t('Direct from China, no VPN')}
           <br />
           <span className='bg-gradient-to-r from-blue-400 via-violet-400 to-purple-500 bg-clip-text text-transparent'>
-            {t('Official models')}
+            {t('Pay only for what you use')}
           </span>
         </h2>
         <p className='text-muted-foreground/80 mx-auto mt-5 max-w-md text-sm leading-relaxed md:text-base'>
           {t(
-            'Pay as you go with no monthly fee, and your wallet balance never expires. Try it with a small top-up first.'
+            'No monthly fee, and your wallet balance never expires. Start with a small top-up.'
           )}
         </p>
         <div className='mt-8 flex flex-wrap items-center justify-center gap-3'>

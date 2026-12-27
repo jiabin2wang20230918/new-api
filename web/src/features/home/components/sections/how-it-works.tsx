@@ -45,7 +45,7 @@ export function HowItWorks() {
       num: '3',
       title: t('Paste the address and start'),
       desc: t(
-        'Enter the address, key and model name in your tool to start. See the docs for client setup, and check every charge in the console usage logs.'
+        'Enter the address and key in your tool to start calling. Every charge shows up in the usage logs.'
       ),
       icon: <Terminal className='size-6' strokeWidth={1.5} />,
     },

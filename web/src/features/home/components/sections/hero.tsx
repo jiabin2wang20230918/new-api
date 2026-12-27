@@ -36,11 +36,9 @@ export function Hero(props: HeroProps) {
   const { t } = useTranslation()
 
   const sellingPoints = [
-    t('Official direct connection'),
-    t('No model swapping'),
+    t('100% full-strength'),
     t('Transparent billing'),
     t('Data security'),
-    t('Wallet balance never expires'),
   ]
 
   return (
@@ -78,32 +76,22 @@ export function Hero(props: HeroProps) {
             <span>{t('One entry point, official models')}</span>
           </div>
 
-          {/* break-keep stops CJK titles from splitting inside a word such as 官方 */}
+          {/* Two wrapping halves: on narrow screens the title breaks after the
+              comma instead of inside a CJK word such as 纯血 */}
           <h1
-            className='landing-animate-fade-up text-[clamp(1.875rem,6vw,2.25rem)] leading-[1.2] font-bold tracking-tight break-keep text-balance lg:text-[2.25rem] xl:text-[2.5rem]'
+            className='landing-animate-fade-up flex flex-wrap gap-x-[0.25em] text-[clamp(2.25rem,8vw,3rem)] leading-[1.15] font-bold tracking-tight break-keep xl:text-[3.5rem]'
             style={{ animationDelay: '60ms' }}
           >
-            {t('Official direct connection,')}
-            <br />
+            <span>{t('Pure models,')}</span>{' '}
             <span className='bg-gradient-to-r from-blue-400 via-violet-400 to-purple-500 bg-clip-text text-transparent'>
-              {t('no model swapping')}
+              {t('never watered down.')}
             </span>
           </h1>
           <p
-            className='landing-animate-fade-up text-foreground/90 mt-4 max-w-xl text-lg leading-snug font-medium opacity-0 md:text-xl'
+            className='landing-animate-fade-up text-muted-foreground mt-5 max-w-xl text-lg leading-snug opacity-0 md:text-xl'
             style={{ animationDelay: '90ms' }}
           >
-            {t(
-              'Your existing code keeps working. Just change the address and key.'
-            )}
-          </p>
-          <p
-            className='landing-animate-fade-up text-muted-foreground/80 mt-3 max-w-xl text-base leading-relaxed opacity-0 md:text-[15px]'
-            style={{ animationDelay: '120ms' }}
-          >
-            {t(
-              'Works reliably from networks in China, no VPN needed. Start with a small top-up and pay only for what you use, with no monthly fee. Your wallet balance never expires, unlike subscriptions or API keys with an expiry date you set.'
-            )}
+            {t('Top global models, direct from China. No VPN, pay as you go.')}
           </p>
 
           <div
@@ -142,16 +130,16 @@ export function Hero(props: HeroProps) {
             )}
           </div>
 
-          {/* Short selling points */}
+          {/* Three short selling points */}
           <ul
-            className='landing-animate-fade-up text-muted-foreground mt-5 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs opacity-0'
+            className='landing-animate-fade-up text-foreground/80 mt-6 flex flex-wrap items-center gap-x-5 gap-y-2 text-sm font-medium opacity-0'
             style={{ animationDelay: '210ms' }}
           >
             {sellingPoints.map((point) => (
               <li key={point} className='flex items-center gap-1.5'>
                 <Check
                   aria-hidden='true'
-                  className='size-3.5 text-emerald-600 dark:text-emerald-400'
+                  className='size-4 text-emerald-600 dark:text-emerald-400'
                 />
                 {point}
               </li>

@@ -29,7 +29,7 @@ export function Stats(_props: StatsProps) {
     {
       id: 'models',
       value: t('Official direct connection'),
-      label: t('No model swapping'),
+      label: t('Requests go straight to official channels'),
     },
     {
       id: 'china',
@@ -38,8 +38,8 @@ export function Stats(_props: StatsProps) {
     },
     {
       id: 'billing',
-      value: t('Transparent billing'),
-      label: t('Pay as you go, every charge listed in usage logs'),
+      value: t('Pay as you go'),
+      label: t('No monthly fee, every charge in the usage logs'),
     },
     {
       id: 'balance',

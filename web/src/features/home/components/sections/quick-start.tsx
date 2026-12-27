@@ -35,7 +35,9 @@ export function QuickStart() {
       className='relative z-10 px-6 pb-20 md:pb-28'
     >
       <AnimateInView className='border-border/50 bg-background mx-auto flex max-w-6xl flex-col items-start gap-6 rounded-xl border p-6 md:flex-row md:items-center md:justify-between md:p-8'>
-        <div className='max-w-2xl'>
+        {/* max-w-3xl keeps the description on one line at desktop widths;
+            text-pretty avoids a lone trailing word when it does wrap */}
+        <div className='max-w-3xl'>
           <p className='text-muted-foreground mb-3 text-xs font-medium tracking-widest uppercase'>
             {t('Quick setup')}
           </p>
@@ -43,11 +45,11 @@ export function QuickStart() {
             id='home-quick-start-title'
             className='text-2xl leading-tight font-bold tracking-tight md:text-3xl'
           >
-            {t('See the docs to connect common tools')}
+            {t('Works with the AI tools you already use')}
           </h2>
-          <p className='text-muted-foreground mt-3 text-sm leading-relaxed md:text-base'>
+          <p className='text-muted-foreground mt-3 text-sm leading-relaxed text-pretty md:text-base'>
             {t(
-              'See the docs for setup details for Claude Code, Codex, Gemini CLI, Cherry Studio, Cursor, CC Switch and other clients.'
+              'Setup steps for Claude Code, Codex, Gemini CLI, Cursor, Cherry Studio and more are in the docs.'
             )}
           </p>
         </div>

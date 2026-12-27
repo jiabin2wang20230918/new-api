@@ -24,8 +24,11 @@ import {
   RouterProvider,
 } from '@tanstack/react-router'
 import { cleanup, render, screen, within } from '@testing-library/react'
+import { createInstance } from 'i18next'
+import { I18nextProvider } from 'react-i18next'
 import { afterEach, beforeEach, expect, it } from 'vitest'
 
+import zh from '@/i18n/locales/zh.json'
 import { STATUS_QUERY_KEY } from '@/lib/status-query'
 
 import { Hero } from '../sections/hero'
@@ -54,7 +57,7 @@ function renderHero(isAuthenticated: boolean) {
     routeTree: root,
     history: createMemoryHistory({ initialEntries: ['/'] }),
   })
-  render(
+  return render(
     <QueryClientProvider client={client}>
       <RouterProvider router={router} />
     </QueryClientProvider>
@@ -64,8 +67,8 @@ function renderHero(isAuthenticated: boolean) {
 // The CTAs are <a> elements rendered through Base UI Button, which keeps
 // role="button" on them, so they are queried by that role and their href.
 
-it('sends visitors to sign-up and leads with official direct connection and no model swapping', async () => {
-  renderHero(false)
+it('sends visitors to sign-up and leads with pure, never watered-down models', async () => {
+  const { container } = renderHero(false)
 
   const signUp = await screen.findByRole('button', {
     name: 'Sign up and pay as you go',
@@ -73,36 +76,67 @@ it('sends visitors to sign-up and leads with official direct connection and no m
   expect(signUp).toHaveAttribute('href', '/sign-up')
   expect(screen.queryByRole('button', { name: 'Get Started' })).toBeNull()
   const title = screen.getByRole('heading', { level: 1 })
-  expect(title).toHaveTextContent('Official direct connection,')
-  expect(title).toHaveTextContent('no model swapping')
+  expect(title).toHaveTextContent('Pure models,')
+  expect(title).toHaveTextContent('never watered down.')
   // The title must not present the example vendors as the complete supply.
   expect(title).not.toHaveTextContent(/GPT|Gemini|Claude|three/i)
   expect(
     screen.getByText(
-      'Your existing code keeps working. Just change the address and key.'
+      'Top global models, direct from China. No VPN, pay as you go.'
     )
   ).toBeInTheDocument()
-  expect(
-    screen.getByText('One entry point, official models')
-  ).toBeInTheDocument()
+  // The hero is about the models, not about keeping existing code.
+  expect(container.textContent).not.toMatch(/existing code/i)
   const points = screen
-    .getByText('Transparent billing')
+    .getByText('100% full-strength')
     .closest('ul') as HTMLElement
   expect(
     within(points)
       .getAllByRole('listitem')
       .map((item) => item.textContent)
-  ).toEqual([
-    'Official direct connection',
-    'No model swapping',
-    'Transparent billing',
-    'Data security',
-    'Wallet balance never expires',
-  ])
+  ).toEqual(['100% full-strength', 'Transparent billing', 'Data security'])
   expect(screen.getByRole('button', { name: 'Docs' })).toHaveAttribute(
     'href',
     'https://docs.tokenlink.one'
   )
+})
+
+it('shows the exact Chinese title and three short tags when the language is zh', async () => {
+  const zhI18n = createInstance()
+  await zhI18n.init({
+    lng: 'zh',
+    fallbackLng: 'zh',
+    nsSeparator: false,
+    resources: { zh },
+    interpolation: { escapeValue: false },
+  })
+  const root = createRootRoute({
+    component: () => (
+      <I18nextProvider i18n={zhI18n}>
+        <Hero isAuthenticated={false} />
+      </I18nextProvider>
+    ),
+  })
+  const router = createRouter({
+    routeTree: root,
+    history: createMemoryHistory({ initialEntries: ['/'] }),
+  })
+  const { container } = render(
+    <QueryClientProvider client={client}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>
+  )
+
+  const title = await screen.findByRole('heading', { level: 1 })
+  // The space between the two halves only exists for the accessible name.
+  expect(title).toHaveTextContent(/^纯血模型，\s?不掺水。$/)
+  const points = screen.getByText('100% 满血').closest('ul') as HTMLElement
+  expect(
+    within(points)
+      .getAllByRole('listitem')
+      .map((item) => item.textContent)
+  ).toEqual(['100% 满血', '收费透明', '数据安全'])
+  expect(container.textContent).not.toContain('原来的代码')
 })
 
 it('keeps signed-in users on the dashboard route', async () => {

@@ -51,7 +51,7 @@ export function Features(_props: FeaturesProps) {
     },
     {
       num: '02',
-      title: t('No model swapping'),
+      title: t('Never watered down, never swapped'),
       desc: t(
         'The model you choose is the matching official model, under its official model name. No other model is used in its place.'
       ),
@@ -66,11 +66,33 @@ export function Features(_props: FeaturesProps) {
       pills: [
         { label: t('No VPN needed') },
         { label: t('Multi-route acceleration') },
-        { label: t('Transparent pay-as-you-go billing') },
       ],
     },
     {
       num: '04',
+      title: t('Transparent billing, balance never expires'),
+      desc: t(
+        'Each call is charged by model price and actual usage, and every charge is listed in the usage logs. No monthly fee, and your wallet balance never expires.'
+      ),
+      pills: [
+        { label: t('Pay as you go') },
+        { label: t('No monthly fee') },
+        { label: t('Wallet balance never expires') },
+      ],
+    },
+    {
+      num: '05',
+      title: t('Data security'),
+      desc: t(
+        'Requests are encrypted over HTTPS and forwarded through official channels. If an API key leaks, disable or delete it in the console at any time.'
+      ),
+      pills: [
+        { label: t('HTTPS encryption') },
+        { label: t('Key management') },
+      ],
+    },
+    {
+      num: '06',
       title: t('High concurrency and business needs'),
       desc: t(
         'Pay-as-you-go covers everyday personal use. For high concurrency or custom business needs, contact support to learn more.'
@@ -87,13 +109,11 @@ export function Features(_props: FeaturesProps) {
             {t('Why choose TokenLink')}
           </p>
           <h2 className='text-2xl leading-tight font-bold tracking-tight md:text-3xl'>
-            {t(
-              'Official models, usable directly in China, pay only for what you use'
-            )}
+            {t('Official direct access, usable in China, clear billing')}
           </h2>
         </AnimateInView>
 
-        <div className='border-border/40 bg-border/40 grid gap-px overflow-hidden rounded-xl border md:grid-cols-2'>
+        <div className='border-border/40 bg-border/40 grid gap-px overflow-hidden rounded-xl border md:grid-cols-2 lg:grid-cols-3'>
           {features.map((f, i) => (
             <AnimateInView
               key={f.num}
