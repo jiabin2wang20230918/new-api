@@ -16,7 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { BadgeCheck, KeyRound, Zap } from 'lucide-react'
+import { KeyRound, Terminal, Wallet } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
 import { AnimateInView } from '@/components/animate-in-view'
@@ -27,23 +27,27 @@ export function HowItWorks() {
   const steps = [
     {
       num: '1',
-      title: t('Sign up and get a token'),
-      desc: t('Sign in to TokenLink and create a token for your API calls.'),
+      title: t('Sign up and create an API key'),
+      desc: t(
+        'After signing up, create an API key (token) in the console. You can create more than one.'
+      ),
       icon: <KeyRound className='size-6' strokeWidth={1.5} />,
     },
     {
       num: '2',
-      title: t('Call directly from China'),
-      desc: t('Connect directly from China, no VPN or proxy tools needed.'),
-      icon: <Zap className='size-6' strokeWidth={1.5} />,
+      title: t('Top up a small amount'),
+      desc: t(
+        'Add funds to your wallet as needed. Pay as you go with no monthly fee, and the balance never expires.'
+      ),
+      icon: <Wallet className='size-6' strokeWidth={1.5} />,
     },
     {
       num: '3',
-      title: t('Use official models'),
+      title: t('Paste the address and start'),
       desc: t(
-        'Call GPT, Gemini, or Claude, with requests going directly to the official APIs.'
+        'Enter the address and key in your tool to start calling. Every charge shows up in the usage logs.'
       ),
-      icon: <BadgeCheck className='size-6' strokeWidth={1.5} />,
+      icon: <Terminal className='size-6' strokeWidth={1.5} />,
     },
   ]
 
@@ -55,7 +59,7 @@ export function HowItWorks() {
             {t('How to get started')}
           </p>
           <h2 className='text-2xl font-bold tracking-tight md:text-3xl'>
-            {t('Three steps to top overseas models')}
+            {t('Get started in three steps')}
           </h2>
         </AnimateInView>
 

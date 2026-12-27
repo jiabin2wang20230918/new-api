@@ -36,7 +36,7 @@ it('opens on the Claude messages demo with the direct route shown', () => {
   expect(screen.getByText('/v1/messages')).toBeInTheDocument()
   expect(screen.getByText('Official direct connection')).toBeInTheDocument()
   expect(screen.getByText('Users in China')).toBeInTheDocument()
-  expect(screen.getByText('No multi-level proxies')).toBeInTheDocument()
+  expect(screen.getByText('Official channels')).toBeInTheDocument()
 })
 
 it('switches to the Gemini demo when its tab is clicked', async () => {

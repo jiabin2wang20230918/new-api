@@ -43,55 +43,77 @@ export function Features(_props: FeaturesProps) {
   }[] = [
     {
       num: '01',
-      title: t('100% direct to official APIs'),
+      title: t('Official direct connection'),
       desc: t(
-        'Requests go straight to the official OpenAI, Google, and Anthropic APIs. No multi-level proxies upstream.'
+        'Requests go through official channels instead of being passed along a chain of proxies. One account and one API key are enough to get started.'
       ),
       pills: TOP_MODEL_VENDORS.map((v) => ({ label: v.vendor, icon: v.icon })),
     },
     {
       num: '02',
-      title: t('No watered-down models'),
+      title: t('Never watered down, never swapped'),
       desc: t(
-        'We never mix in domestic Chinese models to pass them off as overseas models. When you choose GPT, Gemini, or Claude, you get the matching official model.'
+        'The model you choose is the matching official model, under its official model name. No other model is used in its place.'
       ),
       pills: TOP_MODEL_VENDORS.map((v) => ({ label: v.model, icon: v.icon })),
     },
     {
       num: '03',
-      title: t('Direct access from China, low latency'),
+      title: t('No VPN needed in China, multi-route acceleration'),
       desc: t(
-        'Direct access from China, backed by smart traffic scheduling and a high-concurrency architecture built to handle heavy load, effectively solving unstable connections and rate limiting. No VPN or proxy tools needed: users in China can use top overseas models directly.'
+        'Reachable directly from networks in China, with traffic scheduled across multiple routes to reduce dropped connections and lag. No VPN or extra proxy tools required.'
       ),
       pills: [
-        { label: t('Direct access from China') },
-        { label: t('Low latency') },
-        { label: t('Fast response') },
+        { label: t('No VPN needed') },
+        { label: t('Multi-route acceleration') },
       ],
     },
     {
       num: '04',
-      title: t('Dedicated mode'),
+      title: t('Transparent billing, balance never expires'),
       desc: t(
-        'Besides standard usage, TokenLink also supports a dedicated mode. Dedicated mode requires SVIP.'
+        'Each call is charged by model price and actual usage, and every charge is listed in the usage logs. No monthly fee, and your wallet balance never expires.'
       ),
-      pills: [{ label: t('SVIP only') }],
+      pills: [
+        { label: t('Pay as you go') },
+        { label: t('No monthly fee') },
+        { label: t('Wallet balance never expires') },
+      ],
+    },
+    {
+      num: '05',
+      title: t('Data security'),
+      desc: t(
+        'Requests are encrypted over HTTPS and forwarded through official channels. If an API key leaks, disable or delete it in the console at any time.'
+      ),
+      pills: [
+        { label: t('HTTPS encryption') },
+        { label: t('Key management') },
+      ],
+    },
+    {
+      num: '06',
+      title: t('High concurrency and business needs'),
+      desc: t(
+        'Pay-as-you-go covers everyday personal use. For high concurrency or custom business needs, contact support to learn more.'
+      ),
+      pills: [{ label: t('Contact support') }],
     },
   ]
 
   return (
     <section className='relative z-10 px-6 py-24 md:py-32'>
       <div className='mx-auto max-w-6xl'>
-        <AnimateInView className='mb-16 max-w-lg'>
+        <AnimateInView className='mb-16 max-w-2xl'>
           <p className='text-muted-foreground mb-3 text-xs font-medium tracking-widest uppercase'>
             {t('Why choose TokenLink')}
           </p>
-          <h2 className='text-2xl leading-tight font-bold tracking-tight md:text-3xl'>
-            {t('Direct to official APIs, no detours, no watered-down models')}
+          <h2 className='text-2xl leading-tight font-bold tracking-tight text-balance md:text-3xl'>
+            {t('Official direct access, usable in China, clear billing')}
           </h2>
         </AnimateInView>
 
-        <div className='border-border/40 bg-border/40 grid gap-px overflow-hidden rounded-xl border md:grid-cols-2'>
+        <div className='border-border/40 bg-border/40 grid gap-px overflow-hidden rounded-xl border md:grid-cols-2 lg:grid-cols-3'>
           {features.map((f, i) => (
             <AnimateInView
               key={f.num}

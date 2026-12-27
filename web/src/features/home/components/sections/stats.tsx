@@ -26,18 +26,26 @@ export function Stats(_props: StatsProps) {
   const { t } = useTranslation()
 
   const stats = [
-    { id: 'official', value: '100%', label: t('Direct to official APIs') },
     {
-      id: 'proxies',
-      value: t('None'),
-      label: t('Upstream multi-level proxies'),
+      id: 'models',
+      value: t('Official direct connection'),
+      label: t('Requests go straight to official channels'),
     },
     {
       id: 'china',
-      value: t('Direct access from China'),
-      label: t('Low latency, fast response'),
+      value: t('No VPN needed'),
+      label: t('Works directly from networks in China'),
     },
-    { id: 'svip', value: 'SVIP', label: t('Dedicated mode supported') },
+    {
+      id: 'billing',
+      value: t('Pay as you go'),
+      label: t('No monthly fee, every charge in the usage logs'),
+    },
+    {
+      id: 'balance',
+      value: t('No expiry'),
+      label: t('Wallet balance stays until you use it'),
+    },
   ]
 
   return (

@@ -57,7 +57,8 @@ export const GATEWAY_FEATURES = [
   'Pass-Through',
 ] as const
 
-// Overseas top model vendors promoted on the home page. `icon` is a LobeHub
+// Example model vendors featured on the home page (not an exhaustive list;
+// more vendors may be added). `icon` is a LobeHub
 // icon name rendered through getLobeIcon; `description` is an i18n key.
 export const TOP_MODEL_VENDORS = [
   {
@@ -73,14 +74,14 @@ export const TOP_MODEL_VENDORS = [
     vendor: 'Google',
     model: 'Gemini',
     icon: 'Gemini.Color',
-    description: 'Official Gemini models, with no multi-level proxy relays.',
+    description: 'Official Gemini models, called through official channels.',
   },
   {
     id: 'anthropic',
     vendor: 'Anthropic',
     model: 'Claude',
     icon: 'Claude.Color',
-    description: 'Official Claude models, with no other models mixed in.',
+    description: 'Official Claude models, ready to use with Claude Code.',
   },
 ] as const
 

@@ -936,6 +936,6 @@ export const STATIC_I18N_KEYS = [
   'Channel priority is outside the sortable range',
   // Home page model vendor descriptions (features/home/constants.ts).
   'Official GPT models, called through TokenLink with direct access from China.',
-  'Official Gemini models, with no multi-level proxy relays.',
-  'Official Claude models, with no other models mixed in.',
+  'Official Gemini models, called through official channels.',
+  'Official Claude models, ready to use with Claude Code.',
 ] as const

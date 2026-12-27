@@ -17,14 +17,14 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { Link } from '@tanstack/react-router'
-import { ArrowRight, BookOpen } from 'lucide-react'
+import { ArrowRight, Check } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
 import { Button } from '@/components/ui/button'
-import { useStatus } from '@/hooks/use-status'
 import { getLobeIcon } from '@/lib/lobe-icon'
 
 import { TOP_MODEL_VENDORS } from '../../constants'
+import { DocsLinkButton } from '../docs-link-button'
 import { HeroTerminalDemo } from '../hero-terminal-demo'
 
 interface HeroProps {
@@ -34,37 +34,12 @@ interface HeroProps {
 
 export function Hero(props: HeroProps) {
   const { t } = useTranslation()
-  const { status } = useStatus()
-  const docsUrl =
-    (status?.docs_link as string | undefined) || 'https://docs.tokenlink.one'
 
-  const renderDocsButton = () => {
-    const isExternal = docsUrl.startsWith('http')
-    if (isExternal) {
-      return (
-        <Button
-          variant='outline'
-          className='group border-border/50 hover:border-border hover:bg-muted/50 inline-flex h-11 items-center gap-1.5 rounded-lg px-5 text-sm font-medium'
-          render={
-            <a href={docsUrl} target='_blank' rel='noopener noreferrer' />
-          }
-        >
-          <BookOpen className='text-muted-foreground/80 group-hover:text-foreground size-4 transition-colors duration-200' />
-          <span>{t('Docs')}</span>
-        </Button>
-      )
-    }
-    return (
-      <Button
-        variant='outline'
-        className='group border-border/50 hover:border-border hover:bg-muted/50 inline-flex h-11 items-center gap-1.5 rounded-lg px-5 text-sm font-medium'
-        render={<Link to={docsUrl} />}
-      >
-        <BookOpen className='text-muted-foreground/80 group-hover:text-foreground size-4 transition-colors duration-200' />
-        <span>{t('Docs')}</span>
-      </Button>
-    )
-  }
+  const sellingPoints = [
+    t('100% full-strength'),
+    t('Transparent billing'),
+    t('Data security'),
+  ]
 
   return (
     <section className='relative z-10 overflow-hidden px-6 pt-24 pb-16 md:pt-32 md:pb-24 lg:pt-36 lg:pb-28'>
@@ -98,26 +73,25 @@ export function Hero(props: HeroProps) {
               <span className='absolute inline-flex h-full w-full animate-ping rounded-full bg-blue-400 opacity-75' />
               <span className='relative inline-flex size-1.5 rounded-full bg-blue-500 dark:bg-blue-400' />
             </span>
-            <span>{t('AI Application Infrastructure Foundation')}</span>
+            <span>{t('One entry point, official models')}</span>
           </div>
 
+          {/* Two wrapping halves: on narrow screens the title breaks after the
+              comma instead of inside a CJK word such as 纯血 */}
           <h1
-            className='landing-animate-fade-up text-[clamp(1.875rem,6vw,2.25rem)] leading-[1.2] font-bold tracking-tight text-balance lg:text-[2.25rem] xl:text-[2.5rem]'
+            className='landing-animate-fade-up flex flex-wrap gap-x-[0.25em] text-[clamp(2.25rem,8vw,3rem)] leading-[1.15] font-bold tracking-tight break-keep xl:text-[3.5rem]'
             style={{ animationDelay: '60ms' }}
           >
-            {t('Smart AI model relay and aggregated routing,')}
-            <br />
+            <span>{t('Pure models,')}</span>{' '}
             <span className='bg-gradient-to-r from-blue-400 via-violet-400 to-purple-500 bg-clip-text text-transparent'>
-              {t('direct to top overseas models')}
+              {t('never watered down')}
             </span>
           </h1>
           <p
-            className='landing-animate-fade-up text-muted-foreground/80 mt-5 max-w-xl text-base leading-relaxed opacity-0 md:text-[15px]'
-            style={{ animationDelay: '120ms' }}
+            className='landing-animate-fade-up text-muted-foreground mt-5 max-w-xl text-lg leading-snug opacity-0 md:text-xl'
+            style={{ animationDelay: '90ms' }}
           >
-            {t(
-              'Built on optimized route scheduling and unified protocol adaptation, we give individual developers and enterprises one-stop, highly stable, low-barrier AI API access. One normalized API standard lets you switch models in one click and migrate workloads seamlessly.'
-            )}
+            {t('Top global models, direct from China. No VPN, pay as you go.')}
           </p>
 
           <div
@@ -133,7 +107,7 @@ export function Hero(props: HeroProps) {
                   {t('Go to Dashboard')}
                   <ArrowRight className='ml-1.5 size-4 transition-transform duration-200 group-hover:translate-x-0.5' />
                 </Button>
-                {renderDocsButton()}
+                <DocsLinkButton>{t('Docs')}</DocsLinkButton>
               </>
             ) : (
               <>
@@ -141,7 +115,7 @@ export function Hero(props: HeroProps) {
                   className='group h-11 rounded-lg px-5 text-sm font-medium'
                   render={<Link to='/sign-up' />}
                 >
-                  {t('Get Started')}
+                  {t('Sign up and pay as you go')}
                   <ArrowRight className='ml-1.5 size-4 transition-transform duration-200 group-hover:translate-x-0.5' />
                 </Button>
                 <Button
@@ -151,12 +125,28 @@ export function Hero(props: HeroProps) {
                 >
                   {t('View Pricing')}
                 </Button>
-                {renderDocsButton()}
+                <DocsLinkButton>{t('Docs')}</DocsLinkButton>
               </>
             )}
           </div>
 
-          {/* Primary offerings: the three overseas top model vendors */}
+          {/* Three short selling points */}
+          <ul
+            className='landing-animate-fade-up text-foreground/80 mt-6 flex flex-wrap items-center gap-x-5 gap-y-2 text-sm font-medium opacity-0'
+            style={{ animationDelay: '210ms' }}
+          >
+            {sellingPoints.map((point) => (
+              <li key={point} className='flex items-center gap-1.5'>
+                <Check
+                  aria-hidden='true'
+                  className='size-4 text-emerald-600 dark:text-emerald-400'
+                />
+                {point}
+              </li>
+            ))}
+          </ul>
+
+          {/* Primary offerings: current example model vendors */}
           <div
             className='landing-animate-fade-up mt-10 w-full max-w-xl opacity-0'
             style={{ animationDelay: '240ms' }}
