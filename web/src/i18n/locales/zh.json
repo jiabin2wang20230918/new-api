@@ -7920,7 +7920,7 @@
     "Direct access from China": "国内直连",
     "Official models": "官方模型",
     "Why choose TokenLink": "为什么选择 TokenLink",
-    "What you pick is what you get": "选哪个模型，用的就是哪个",
+    "You get exactly the official model you choose": "你选的模型，就是实际调用的官方模型",
     "Official GPT models, called through TokenLink with direct access from China.": "官方 GPT 系列，经 TokenLink 国内直连调用。",
     "How to get started": "如何开始",
     "One entry point, official models": "一个入口，官方模型",
