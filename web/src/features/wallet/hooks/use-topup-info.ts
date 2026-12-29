@@ -67,6 +67,7 @@ function parsePaymentMethods(
     .map((item) => {
       const rawMinTopup = Number(item.min_topup)
       const normalizedMinTopup = Number.isFinite(rawMinTopup) ? rawMinTopup : 0
+      const rawMaxTopup = Number(item.max_topup)
       const type = typeof item.type === 'string' ? item.type : ''
 
       return {
@@ -78,6 +79,7 @@ function parsePaymentMethods(
           type === 'stripe' && normalizedMinTopup <= 0
             ? stripeMinTopup
             : normalizedMinTopup,
+        max_topup: Number.isFinite(rawMaxTopup) ? rawMaxTopup : 0,
       }
     })
     .filter((item) => item.name && item.type && item.type !== 'waffo')
@@ -208,7 +210,10 @@ export function useTopupInfo() {
         setPresetAmounts(customPresets)
       } else {
         const minTopup = getMinTopupAmount(processedData)
-        const defaultPresets = generatePresetAmounts(minTopup)
+        const defaultPresets = generatePresetAmounts(
+          minTopup,
+          processedData.epay_max_topup
+        )
         setPresetAmounts(defaultPresets)
       }
     } catch (err) {

@@ -50,6 +50,7 @@ import {
   getDefaultPaymentType,
   getMinTopupAmount,
   dispatchSelectedPayment,
+  exceedsMaxTopup,
   quotePaymentChannel,
 } from './lib'
 import type {
@@ -162,12 +163,16 @@ export function Wallet(props: WalletProps) {
   useEffect(() => {
     if (topupInfo && !topupAmountInitializedRef.current) {
       topupAmountInitializedRef.current = true
-      const minTopup = getMinTopupAmount(topupInfo)
-      setTopupAmount(minTopup)
+      // The initial amount must also fit the Epay single-order limit
+      const initialAmount = Math.min(
+        getMinTopupAmount(topupInfo),
+        topupInfo.epay_max_topup || Number.POSITIVE_INFINITY
+      )
+      setTopupAmount(initialAmount)
 
       // Calculate initial payment amount with default payment type
       const defaultPaymentType = getDefaultPaymentType(topupInfo)
-      calculatePaymentAmount(minTopup, defaultPaymentType)
+      calculatePaymentAmount(initialAmount, defaultPaymentType)
     }
   }, [topupInfo, calculatePaymentAmount])
 
@@ -200,7 +205,10 @@ export function Wallet(props: WalletProps) {
     try {
       // Validate minimum topup
       const minTopup = getMinTopupAmount(topupInfo)
-      if (topupAmount < minTopup) {
+      if (
+        topupAmount < minTopup ||
+        exceedsMaxTopup(topupAmount, method.max_topup, presetAmounts)
+      ) {
         return
       }
 

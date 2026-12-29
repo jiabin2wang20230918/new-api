@@ -8058,6 +8058,7 @@
     "Available for ¥{{min}} – ¥{{max}}": "Disponible de ¥{{min}} à ¥{{max}}",
     "Minimum ¥{{min}}": "Minimum ¥{{min}}",
     "Maximum ¥{{max}}": "Maximum ¥{{max}}",
+    "A single payment cannot exceed ¥{{max}}": "Un paiement unique ne peut pas dépasser ¥{{max}}",
     "No payment channel supports this amount.": "Aucun canal de paiement ne prend en charge ce montant.",
     "Fee ¥{{fee}} · Pay ¥{{payable}}": "Frais ¥{{fee}} · À payer ¥{{payable}}",
     "Fee breakdown": "Détail des frais",

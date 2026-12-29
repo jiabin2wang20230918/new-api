@@ -8058,6 +8058,7 @@
     "Available for ¥{{min}} – ¥{{max}}": "Доступно для ¥{{min}} – ¥{{max}}",
     "Minimum ¥{{min}}": "Минимум ¥{{min}}",
     "Maximum ¥{{max}}": "Максимум ¥{{max}}",
+    "A single payment cannot exceed ¥{{max}}": "Сумма одного платежа не может превышать ¥{{max}}",
     "No payment channel supports this amount.": "Ни один платёжный канал не поддерживает эту сумму.",
     "Fee ¥{{fee}} · Pay ¥{{payable}}": "Комиссия ¥{{fee}} · К оплате ¥{{payable}}",
     "Fee breakdown": "Детализация комиссии",

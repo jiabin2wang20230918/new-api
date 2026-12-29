@@ -8058,6 +8058,7 @@
     "Available for ¥{{min}} – ¥{{max}}": "¥{{min}} – ¥{{max}} で利用可能",
     "Minimum ¥{{min}}": "最低 ¥{{min}}",
     "Maximum ¥{{max}}": "最高 ¥{{max}}",
+    "A single payment cannot exceed ¥{{max}}": "1回のお支払いは ¥{{max}} を超えられません",
     "No payment channel supports this amount.": "この金額に対応する決済チャネルはありません。",
     "Fee ¥{{fee}} · Pay ¥{{payable}}": "手数料 ¥{{fee}} · 支払額 ¥{{payable}}",
     "Fee breakdown": "手数料の内訳",

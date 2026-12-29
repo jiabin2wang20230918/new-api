@@ -50,6 +50,10 @@ func SubscriptionRequestEpay(c *gin.Context) {
 		common.ApiErrorT(c, "Payment method does not exist")
 		return
 	}
+	if !epayPayMoneyAllowed(plan.PriceAmount) {
+		common.ApiError(c, epayPayMoneyLimitError())
+		return
+	}
 
 	userId := c.GetInt("id")
 	if plan.MaxPurchasePerUser > 0 {

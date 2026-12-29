@@ -8058,6 +8058,7 @@
     "Available for ¥{{min}} – ¥{{max}}": "Available for ¥{{min}} – ¥{{max}}",
     "Minimum ¥{{min}}": "Minimum ¥{{min}}",
     "Maximum ¥{{max}}": "Maximum ¥{{max}}",
+    "A single payment cannot exceed ¥{{max}}": "A single payment cannot exceed ¥{{max}}",
     "No payment channel supports this amount.": "No payment channel supports this amount.",
     "Fee ¥{{fee}} · Pay ¥{{payable}}": "Fee ¥{{fee}} · Pay ¥{{payable}}",
     "Fee breakdown": "Fee breakdown",

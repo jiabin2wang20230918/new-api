@@ -8058,6 +8058,7 @@
     "Available for ¥{{min}} – ¥{{max}}": "適用金額 ¥{{min}} – ¥{{max}}",
     "Minimum ¥{{min}}": "最低 ¥{{min}}",
     "Maximum ¥{{max}}": "最高 ¥{{max}}",
+    "A single payment cannot exceed ¥{{max}}": "單筆支付金額不能超過 ¥{{max}}",
     "No payment channel supports this amount.": "沒有支援此金額的支付通道。",
     "Fee ¥{{fee}} · Pay ¥{{payable}}": "手續費 ¥{{fee}} · 實付 ¥{{payable}}",
     "Fee breakdown": "費用明細",

@@ -6,6 +6,7 @@ import (
 	"maps"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -27,8 +28,26 @@ import (
 func GetTopUpInfo(c *gin.Context) {
 	complianceConfirmed := operation_setting.IsPaymentComplianceConfirmed()
 
-	// 获取支付方式
-	payMethods := operation_setting.PayMethods
+	// Epay orders cannot exceed EpayMaxPayMoney: presets, methods and the
+	// client-side custom amount are limited to the user's largest amount.
+	group, _ := model.GetUserGroup(c.GetInt("id"), true)
+	epayEnabled := isEpayTopUpEnabled() || len(enabledEpayChannels()) > 0
+	var epayMaxTopUp int64
+	var epayMaxPayMoney float64
+	amountOptions := operation_setting.GetPaymentSetting().AmountOptions
+	if epayEnabled {
+		epayMaxTopUp = getEpayMaxTopUp(group)
+		epayMaxPayMoney = operation_setting.EpayMaxPayMoney
+		amountOptions = limitEpayAmountOptions(amountOptions, epayMaxTopUp, group)
+	}
+
+	// 获取支付方式。复制每一项，避免把 max_topup 写进全局配置。
+	payMethods := make([]map[string]string, 0, len(operation_setting.PayMethods))
+	for _, method := range operation_setting.PayMethods {
+		method = maps.Clone(method)
+		method["max_topup"] = strconv.FormatInt(epayMaxTopUp, 10)
+		payMethods = append(payMethods, method)
+	}
 	// Enabled multi-channel Epay channels replace the legacy Epay methods.
 	if !complianceConfirmed || legacyEpayPayMethodsHidden() {
 		payMethods = []map[string]string{}
@@ -123,7 +142,9 @@ func GetTopUpInfo(c *gin.Context) {
 		"stripe_min_topup":        setting.StripeMinTopUp,
 		"waffo_min_topup":         setting.WaffoMinTopUp,
 		"waffo_pancake_min_topup": setting.WaffoPancakeMinTopUp,
-		"amount_options":          operation_setting.GetPaymentSetting().AmountOptions,
+		"amount_options":          amountOptions,
+		"epay_max_topup":          epayMaxTopUp,
+		"epay_max_pay_money":      epayMaxPayMoney,
 		"discount":                operation_setting.GetPaymentSetting().AmountDiscount,
 		"topup_link":              common.TopUpLink,
 	}
@@ -206,6 +227,59 @@ func getPayMoney(amount int64, group string) float64 {
 	payMoney := dAmount.Mul(dPrice).Mul(dTopupGroupRatio).Mul(dDiscount)
 
 	return payMoney.InexactFloat64()
+}
+
+// epayPayMoneyAllowed reports whether money, rounded to the cents sent to the
+// gateway, stays within the single Epay order limit.
+func epayPayMoneyAllowed(money float64) bool {
+	return decimal.NewFromFloat(money).Round(2).LessThanOrEqual(decimal.NewFromFloat(operation_setting.EpayMaxPayMoney))
+}
+
+func epayPayMoneyLimitError() error {
+	return common.NewMessage("A single payment cannot exceed ¥{{max}}", map[string]any{"max": operation_setting.EpayMaxPayMoney})
+}
+
+// getEpayMaxTopUp returns the largest top-up amount, in request units, whose
+// undiscounted payment for the group stays within the Epay order limit, or 0
+// when no positive amount fits. RequestEpay still checks the actual money.
+func getEpayMaxTopUp(group string) int64 {
+	topupGroupRatio := common.GetTopupGroupRatio(group)
+	if topupGroupRatio == 0 {
+		topupGroupRatio = 1
+	}
+	unitMoney := decimal.NewFromFloat(operation_setting.Price).Mul(decimal.NewFromFloat(topupGroupRatio))
+	if operation_setting.GetQuotaDisplayType() == operation_setting.QuotaDisplayTypeTokens {
+		unitMoney = unitMoney.Div(decimal.NewFromFloat(common.QuotaPerUnit))
+	}
+	if !unitMoney.IsPositive() {
+		return 0
+	}
+	// Money is sent in cents, so anything below limit + 0.005 rounds into it.
+	ceiling := decimal.NewFromFloat(operation_setting.EpayMaxPayMoney).Add(decimal.New(5, -3))
+	maxAmount := ceiling.Div(unitMoney).Floor()
+	if !maxAmount.Mul(unitMoney).LessThan(ceiling) {
+		maxAmount = maxAmount.Sub(decimal.NewFromInt(1))
+	}
+	return max(maxAmount.IntPart(), 0)
+}
+
+// limitEpayAmountOptions replaces each preset whose payment would exceed the
+// Epay order limit with maxTopUp, keeping the order and dropping duplicates,
+// so presets stored before the limit existed still obey it.
+func limitEpayAmountOptions(options []int, maxTopUp int64, group string) []int {
+	limited := make([]int, 0, len(options))
+	for _, option := range options {
+		if !epayPayMoneyAllowed(getPayMoney(int64(option), group)) {
+			if maxTopUp <= 0 || !epayPayMoneyAllowed(getPayMoney(maxTopUp, group)) {
+				continue
+			}
+			option = int(maxTopUp)
+		}
+		if !slices.Contains(limited, option) {
+			limited = append(limited, option)
+		}
+	}
+	return limited
 }
 
 func getMinTopup() int64 {
@@ -374,6 +448,11 @@ func RequestEpay(c *gin.Context) {
 			return
 		}
 		client = GetEpayClient()
+	}
+
+	if !epayPayMoneyAllowed(chargedMoney) {
+		paymentError(c, epayPayMoneyLimitError())
+		return
 	}
 
 	callBackAddress := service.GetCallbackAddress()

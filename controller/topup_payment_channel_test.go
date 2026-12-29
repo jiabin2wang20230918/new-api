@@ -509,3 +509,172 @@ func TestBepusdtPaidAmountAcceptsNumberOrString(t *testing.T) {
 	_, err := bepusdtPaidAmount(nil)
 	require.Error(t, err)
 }
+
+// TestEpaySingleOrderLimit covers the 2000 CNY cap on one Epay order: the
+// money sent to the gateway, after price, discount and channel fee, may equal
+// but not exceed it, and the top-up page only offers amounts within it.
+func TestEpaySingleOrderLimit(t *testing.T) {
+	userId := setupPaymentChannelTest(t)
+	paymentSetting := operation_setting.GetPaymentSetting()
+	originalAddress, originalId, originalKey, originalMethods := operation_setting.PayAddress, operation_setting.EpayId, operation_setting.EpayKey, operation_setting.PayMethods
+	originalSignType, originalOptions, originalDiscounts := paymentSetting.EpaySignType, paymentSetting.AmountOptions, paymentSetting.AmountDiscount
+	t.Cleanup(func() {
+		operation_setting.PayAddress, operation_setting.EpayId, operation_setting.EpayKey, operation_setting.PayMethods = originalAddress, originalId, originalKey, originalMethods
+		paymentSetting.EpaySignType, paymentSetting.AmountOptions, paymentSetting.AmountDiscount = originalSignType, originalOptions, originalDiscounts
+	})
+	operation_setting.PayAddress, operation_setting.EpayId, operation_setting.EpayKey = "https://legacy.example.com", "9009", "legacy-key"
+	operation_setting.PayMethods = []map[string]string{{"type": "alipay", "name": "Alipay", "min_topup": "20"}}
+	paymentSetting.EpaySignType = operation_setting.EpaySignTypeMD5
+	operation_setting.GetGeneralSetting().QuotaDisplayType = operation_setting.QuotaDisplayTypeCNY
+
+	// payMoney returns the money of a created order, or the error key.
+	payMoney := func(t *testing.T, body string) (money string, errorKey string) {
+		t.Helper()
+		recorder := performPaymentChannelRequest(RequestEpay, http.MethodPost, "/api/user/pay", body, userId)
+		var response struct {
+			Message    string `json:"message"`
+			MessageKey string `json:"message_key"`
+			Data       any    `json:"data"`
+		}
+		require.NoError(t, common.Unmarshal(recorder.Body.Bytes(), &response), recorder.Body.String())
+		if response.Message != "success" {
+			return "", response.MessageKey
+		}
+		params, ok := response.Data.(map[string]any)
+		require.True(t, ok, recorder.Body.String())
+		return fmt.Sprint(params["money"]), ""
+	}
+	const limitErrorKey = "A single payment cannot exceed ¥{{max}}"
+
+	t.Run("legacy Epay order money", func(t *testing.T) {
+		cases := []struct {
+			name      string
+			price     float64
+			discounts map[int]float64
+			amount    int
+			wantMoney string
+		}{
+			{"below the limit", 7.3, nil, 273, "1992.90"},
+			{"just above the limit", 7.3, nil, 274, ""},
+			{"preset that used to show 3650", 7.3, nil, 500, ""},
+			{"exactly the limit", 8, nil, 250, "2000.00"},
+			{"one unit above an exact limit", 8, nil, 251, ""},
+			{"discount brings the money within the limit", 7.3, map[int]float64{300: 0.5}, 300, "1095.00"},
+		}
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				operation_setting.Price = tc.price
+				paymentSetting.AmountDiscount = tc.discounts
+				money, errorKey := payMoney(t, fmt.Sprintf(`{"amount":%d,"payment_method":"alipay"}`, tc.amount))
+				if tc.wantMoney == "" {
+					assert.Equal(t, limitErrorKey, errorKey)
+					return
+				}
+				assert.Equal(t, tc.wantMoney, money, errorKey)
+			})
+		}
+	})
+
+	operation_setting.Price = 7.3
+	paymentSetting.AmountDiscount = map[int]float64{300: 0.5}
+	t.Run("top-up info replaces presets above the limit at runtime", func(t *testing.T) {
+		cases := []struct {
+			name        string
+			options     []int
+			wantOptions []int
+		}{
+			{"default presets", []int{10, 20, 50, 100, 200, 500}, []int{10, 20, 50, 100, 200, 273}},
+			{"several stored presets above the limit collapse into one", []int{500, 1000, 100}, []int{273, 100}},
+			{"a discounted preset within the limit stays", []int{300}, []int{300}},
+		}
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				paymentSetting.AmountOptions = tc.options
+				recorder := performPaymentChannelRequest(GetTopUpInfo, http.MethodGet, "/api/user/topup/info", "", userId)
+				var response struct {
+					Data struct {
+						AmountOptions   []int               `json:"amount_options"`
+						EpayMaxTopUp    int64               `json:"epay_max_topup"`
+						EpayMaxPayMoney float64             `json:"epay_max_pay_money"`
+						PayMethods      []map[string]string `json:"pay_methods"`
+					} `json:"data"`
+				}
+				require.NoError(t, common.Unmarshal(recorder.Body.Bytes(), &response), recorder.Body.String())
+				assert.Equal(t, tc.wantOptions, response.Data.AmountOptions)
+				assert.Equal(t, int64(273), response.Data.EpayMaxTopUp)
+				assert.Equal(t, 2000.0, response.Data.EpayMaxPayMoney)
+				require.Len(t, response.Data.PayMethods, 1)
+				assert.Equal(t, "273", response.Data.PayMethods[0]["max_topup"])
+			})
+		}
+		assert.NotContains(t, operation_setting.PayMethods[0], "max_topup", "the global pay methods must stay untouched")
+	})
+
+	t.Run("multi-channel Epay payable amount", func(t *testing.T) {
+		operation_setting.Price = 1
+		paymentSetting.AmountDiscount = nil
+		channels := []operation_setting.EpayChannel{
+			{Id: "ali-absorb", Name: "Alipay", ChannelType: "alipay", Enabled: true, PayAddress: "https://pay-two.example.com", EpayId: "2002", EpayKey: "key-two",
+				PaymentChannelLimits: operation_setting.PaymentChannelLimits{FeePolicy: operation_setting.FeePolicyMerchantAbsorb}},
+			{Id: "wx-fee", Name: "WeChat", ChannelType: "wxpay", Enabled: true, PayAddress: "https://pay-one.example.com", EpayId: "1001", EpayKey: "key-one",
+				PaymentChannelLimits: operation_setting.PaymentChannelLimits{FeePolicy: operation_setting.FeePolicyCustomerSurcharge, FeeRate: 3, FixedFee: 0.5}},
+			{Id: "wx-small", Name: "WeChat small", ChannelType: "wxpay", Enabled: true, PayAddress: "https://pay-one.example.com", EpayId: "1001", EpayKey: "key-one",
+				PaymentChannelLimits: operation_setting.PaymentChannelLimits{MaxAmount: 500}},
+		}
+		value, err := common.Marshal(channels)
+		require.NoError(t, err)
+		require.NoError(t, operation_setting.UpdateEpayChannelsByJSON(string(value)))
+
+		maxAmounts := map[string]float64{}
+		for _, channel := range listPublicPaymentChannels() {
+			maxAmounts[channel.Id] = channel.MaxAmount
+		}
+		// (2000 - 0.50) / 1.03 = 1941.26..., whose payable is 1941.26 + 58.74.
+		assert.Equal(t, map[string]float64{"ali-absorb": 2000, "wx-fee": 1941.26, "wx-small": 500}, maxAmounts)
+
+		cases := []struct {
+			name      string
+			body      string
+			wantMoney string
+		}{
+			{"exactly the limit", `{"amount":2000,"channel_id":"ali-absorb"}`, "2000.00"},
+			{"above the limit", `{"amount":2001,"channel_id":"ali-absorb"}`, ""},
+			{"fee keeps the payable within the limit", `{"amount":1941,"channel_id":"wx-fee"}`, "1999.73"},
+			{"fee pushes the payable above the limit", `{"amount":1942,"channel_id":"wx-fee"}`, ""},
+		}
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				money, errorKey := payMoney(t, tc.body)
+				if tc.wantMoney == "" {
+					assert.Equal(t, limitErrorKey, errorKey)
+					return
+				}
+				assert.Equal(t, tc.wantMoney, money, errorKey)
+			})
+		}
+	})
+
+	t.Run("subscription Epay order", func(t *testing.T) {
+		cases := []struct {
+			planId  int
+			price   float64
+			allowed bool
+		}{
+			{9801, 1999.99, true},
+			{9802, 2000, true},
+			{9803, 2000.01, false},
+		}
+		for _, tc := range cases {
+			plan := &model.SubscriptionPlan{Id: tc.planId, Title: fmt.Sprintf("Plan %d", tc.planId), PriceAmount: tc.price, Enabled: true,
+				DurationUnit: model.SubscriptionDurationMonth, DurationValue: 1, TotalAmount: 1000}
+			require.NoError(t, model.DB.Create(plan).Error)
+			recorder := performPaymentChannelRequest(SubscriptionRequestEpay, http.MethodPost, "/api/subscription/epay/pay",
+				fmt.Sprintf(`{"plan_id":%d,"payment_method":"alipay"}`, tc.planId), userId)
+			if tc.allowed {
+				assert.Contains(t, recorder.Body.String(), `"message":"success"`, "price %v", tc.price)
+			} else {
+				assert.Contains(t, recorder.Body.String(), "A single payment cannot exceed ¥2000", "price %v", tc.price)
+			}
+		}
+	})
+}

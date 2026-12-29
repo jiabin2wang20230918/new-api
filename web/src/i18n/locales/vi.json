@@ -8058,6 +8058,7 @@
     "Available for ¥{{min}} – ¥{{max}}": "Áp dụng cho ¥{{min}} – ¥{{max}}",
     "Minimum ¥{{min}}": "Tối thiểu ¥{{min}}",
     "Maximum ¥{{max}}": "Tối đa ¥{{max}}",
+    "A single payment cannot exceed ¥{{max}}": "Mỗi lần thanh toán không được vượt quá ¥{{max}}",
     "No payment channel supports this amount.": "Không có kênh thanh toán nào hỗ trợ số tiền này.",
     "Fee ¥{{fee}} · Pay ¥{{payable}}": "Phí ¥{{fee}} · Thanh toán ¥{{payable}}",
     "Fee breakdown": "Chi tiết phí",

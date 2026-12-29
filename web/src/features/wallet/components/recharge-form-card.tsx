@@ -43,6 +43,7 @@ import {
   getPaymentIcon,
   getMinTopupAmount,
   calculatePresetPricing,
+  exceedsMaxTopup,
 } from '../lib'
 import type {
   PaymentMethod,
@@ -361,15 +362,32 @@ export function RechargeFormCard({
                         method.min_topup || 0,
                         getMinTopupAmount(topupInfo)
                       )
-                      const disabled = minTopup > topupAmount
-                      const disabledReason = disabled
-                        ? t('Minimum topup amount: {{amount}}', {
-                            amount: minTopup,
-                          })
-                        : undefined
-                      const disabledLabel = disabled
-                        ? `${t('Minimum:')} ${minTopup}`
-                        : undefined
+                      const belowMin = minTopup > topupAmount
+                      const aboveMax = exceedsMaxTopup(
+                        topupAmount,
+                        method.max_topup,
+                        presetAmounts
+                      )
+                      const disabled = belowMin || aboveMax
+                      const maxPayMoney = formatCurrency(
+                        topupInfo?.epay_max_pay_money ?? 0
+                      )
+                      let disabledReason: string | undefined
+                      let disabledLabel: string | undefined
+                      if (belowMin) {
+                        disabledReason = t('Minimum topup amount: {{amount}}', {
+                          amount: minTopup,
+                        })
+                        disabledLabel = `${t('Minimum:')} ${minTopup}`
+                      } else if (aboveMax) {
+                        disabledReason = t(
+                          'A single payment cannot exceed ¥{{max}}',
+                          { max: maxPayMoney }
+                        )
+                        disabledLabel = t('Maximum ¥{{max}}', {
+                          max: maxPayMoney,
+                        })
+                      }
 
                       const button = (
                         <Button

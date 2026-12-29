@@ -98,6 +98,11 @@ export interface PaymentMethod {
   color?: string
   /** Minimum topup amount for this payment method */
   min_topup?: number
+  /**
+   * Largest topup amount whose payment stays within the Epay single-order
+   * limit; 0 or absent means no limit
+   */
+  max_topup?: number
   /** Optional react-icons component name or safe icon URL */
   icon?: string
 }
@@ -130,8 +135,15 @@ export interface TopupInfo {
   min_topup: number
   /** Minimum topup amount for Stripe */
   stripe_min_topup: number
-  /** Preset amount options */
+  /** Preset amount options, already limited to the Epay single-order limit */
   amount_options: number[]
+  /**
+   * Largest custom topup amount for Epay, in topup units; 0 or absent when
+   * Epay is off
+   */
+  epay_max_topup?: number
+  /** Epay single-order payment limit in CNY; 0 or absent when Epay is off */
+  epay_max_pay_money?: number
   /** Discount rates by amount */
   discount: Record<number, number>
   /** Optional topup link for purchasing codes */
