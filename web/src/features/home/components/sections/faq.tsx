@@ -32,7 +32,7 @@ import { useStatus } from '@/hooks/use-status'
 /**
  * Home page FAQ. The FAQ that admins maintain in the console settings
  * (`faq_enabled` / `faq` in `/api/status`) takes priority, rendered as Markdown
- * like the dashboard FAQ panel; otherwise the built-in pre-purchase questions
+ * like the dashboard FAQ panel; otherwise the built-in integration questions
  * below are shown.
  */
 export function FAQ() {
@@ -48,15 +48,9 @@ export function FAQ() {
 
   const defaultItems = [
     {
-      question: t('How do I top up, and which payment methods are supported?'),
+      question: t('How do I get an account?'),
       answer: t(
-        'Sign in and open the top-up page in the console to see the online payment and redemption code options currently available.'
-      ),
-    },
-    {
-      question: t('Do I need a VPN?'),
-      answer: t(
-        'No. When you connect through TokenLink, you can use it directly from networks in China without a VPN or extra proxy tools.'
+        'Accounts are opened for business customers. Contact us to open one; if you already have an account, sign in to the console directly.'
       ),
     },
     {
@@ -66,15 +60,15 @@ export function FAQ() {
       ),
     },
     {
-      question: t('Does my balance expire?'),
+      question: t('How are API keys managed?'),
       answer: t(
-        'Your wallet balance has no expiry date and is not cleared over time. API keys (tokens) are different: you can set an expiry date when creating one. Subscription plans, if any, follow their own validity periods.'
+        'You can create several API keys in the console and set an expiry date, a usage limit, or the models each key may call. If a key leaks, disable or delete it at any time.'
       ),
     },
     {
-      question: t('How am I charged? Is there a monthly fee?'),
+      question: t('Where can I see usage and charges?'),
       answer: t(
-        'Billing is pay-as-you-go: each call is deducted from your wallet balance based on the model price and actual usage. There is no monthly fee, and every charge is listed in the usage logs in the console.'
+        'Each call is charged by model price and actual usage. Call time, model, token usage and the charge for each call are listed in the console usage logs.'
       ),
     },
     {
@@ -101,7 +95,7 @@ export function FAQ() {
             id='home-faq-title'
             className='text-2xl font-bold tracking-tight md:text-3xl'
           >
-            {t('Questions before you top up')}
+            {t('Integration FAQ')}
           </h2>
         </AnimateInView>
 

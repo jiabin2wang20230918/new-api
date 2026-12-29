@@ -185,8 +185,8 @@ export function HeroTerminalDemo(props: HeroTerminalDemoProps) {
   }, [])
 
   const routeSteps = [
-    { title: t('Users in China'), note: t('No VPN needed') },
-    { title: 'TokenLink', note: t('Direct access from China') },
+    { title: t('Your application'), note: t('Standard API formats') },
+    { title: 'TokenLink', note: t('Unified API') },
     { title: t('Official models'), note: t('Official channels') },
   ]
 
@@ -242,7 +242,7 @@ export function HeroTerminalDemo(props: HeroTerminalDemoProps) {
           <div className='ml-auto flex items-center gap-2 pr-2 sm:pr-3'>
             <span className='inline-block size-1.5 rounded-full bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.45)]' />
             <span className='text-[11px] font-medium text-emerald-600 dark:text-emerald-400'>
-              {t('Official direct connection')}
+              {t('API example')}
             </span>
           </div>
         </div>
@@ -272,7 +272,7 @@ export function HeroTerminalDemo(props: HeroTerminalDemoProps) {
           </code>
         </div>
 
-        {/* Request route: users in China -> TokenLink -> official model */}
+        {/* Request route: your application -> TokenLink -> official model */}
         <ol
           className={cn(
             'flex items-stretch gap-1.5 border-b px-4 py-3 sm:gap-2 sm:px-5',
@@ -381,9 +381,9 @@ function RequestBlock(props: { demo: ApiDemoConfig; transitioning: boolean }) {
         <CodeLine indent={2}>
           <Flag>-d</Flag> <StringText>&apos;{'{'}</StringText>
         </CodeLine>
-        {demo.request.map((line, i) => (
-          <CodeLine key={i} indent={4}>
-            {renderJsonLine(line)}
+        {keyCodeLines(demo.request).map((item) => (
+          <CodeLine key={item.key} indent={4}>
+            {renderJsonLine(item.line)}
           </CodeLine>
         ))}
         <CodeLine indent={2}>
@@ -411,8 +411,10 @@ function ResponseBlock(props: { demo: ApiDemoConfig; transitioning: boolean }) {
           transitioning ? 'opacity-0' : 'opacity-100'
         )}
       >
-        {demo.response.map((line, i) => (
-          <CodeLine key={i}>{renderResponseLine(line, demo)}</CodeLine>
+        {keyCodeLines(demo.response).map((item) => (
+          <CodeLine key={item.key}>
+            {renderResponseLine(item.line, demo)}
+          </CodeLine>
         ))}
       </div>
     </div>
@@ -430,6 +432,19 @@ function SectionLabel(props: { children: ReactNode }) {
 const STRING_RE = /"[^"]*"/g
 const PLACEHOLDER_RE = /<[a-z]+>/gi
 
+/**
+ * Pair each static code line with a stable React key. Identical lines (such as
+ * closing braces) get an occurrence suffix so their keys stay unique.
+ */
+function keyCodeLines(lines: readonly string[]) {
+  const seen = new Map<string, number>()
+  return lines.map((line) => {
+    const occurrence = seen.get(line) ?? 0
+    seen.set(line, occurrence + 1)
+    return { key: `${occurrence}:${line}`, line }
+  })
+}
+
 function renderJsonLine(line: string): ReactNode {
   if (!line.trim()) return <Muted> </Muted>
   return tokenize(line)
@@ -444,36 +459,36 @@ function renderResponseLine(line: string, demo: ApiDemoConfig): ReactNode {
 
   if (matches.length === 0) return tokenize(line)
 
-  matches.forEach((match, idx) => {
+  matches.forEach((match) => {
     const start = match.index ?? 0
     if (start > cursor) {
       segments.push(
-        <span key={`pre-${idx}`}>{tokenize(line.slice(cursor, start))}</span>
+        <span key={`pre-${start}`}>{tokenize(line.slice(cursor, start))}</span>
       )
     }
     const placeholder = match[0]
     if (placeholder === '<text>') {
       segments.push(
-        <Accent key={`ph-${idx}`} accent={demo.accent}>
+        <Accent key={`ph-${start}`} accent={demo.accent}>
           {`"${truncateResponse(demo)}"`}
         </Accent>
       )
     } else if (placeholder === '<tokens>') {
-      segments.push(<NumberText key={`ph-${idx}`}>{demo.tokens}</NumberText>)
+      segments.push(<NumberText key={`ph-${start}`}>{demo.tokens}</NumberText>)
     } else if (placeholder === '<in>') {
       segments.push(
-        <NumberText key={`ph-${idx}`}>
+        <NumberText key={`ph-${start}`}>
           {Math.floor(demo.tokens * 0.4)}
         </NumberText>
       )
     } else if (placeholder === '<out>') {
       segments.push(
-        <NumberText key={`ph-${idx}`}>
+        <NumberText key={`ph-${start}`}>
           {Math.ceil(demo.tokens * 0.6)}
         </NumberText>
       )
     } else {
-      segments.push(<Muted key={`ph-${idx}`}>{placeholder}</Muted>)
+      segments.push(<Muted key={`ph-${start}`}>{placeholder}</Muted>)
     }
     cursor = start + placeholder.length
   })
@@ -501,20 +516,20 @@ function tokenize(input: string): ReactNode {
   let cursor = 0
   const matches = [...input.matchAll(STRING_RE)]
 
-  matches.forEach((match, idx) => {
+  matches.forEach((match) => {
     const start = match.index ?? 0
     if (start > cursor) {
       segments.push(
-        <Muted key={`m-${idx}`}>{input.slice(cursor, start)}</Muted>
+        <Muted key={`m-${start}`}>{input.slice(cursor, start)}</Muted>
       )
     }
     const text = match[0]
     const after = input.slice(start + text.length).trimStart()
     const isKey = after.startsWith(':')
     if (isKey) {
-      segments.push(<Key key={`k-${idx}`}>{text}</Key>)
+      segments.push(<Key key={`k-${start}`}>{text}</Key>)
     } else {
-      segments.push(<StringText key={`s-${idx}`}>{text}</StringText>)
+      segments.push(<StringText key={`s-${start}`}>{text}</StringText>)
     }
     cursor = start + text.length
   })

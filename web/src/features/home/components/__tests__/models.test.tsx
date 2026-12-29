@@ -29,18 +29,18 @@ afterEach(() => {
   cleanup()
 })
 
-it('titles the models section with the exact-official-model promise in English', () => {
+it('titles the models section with the multiple-vendor entry point in English', () => {
   render(<Models />)
 
   const heading = screen.getByRole('heading', { level: 2 })
   expect(heading).toHaveTextContent(
-    'You get exactly the official model you choose'
+    'Multiple overseas model families, one direct entry point'
   )
   // The section must not present the example vendors as the complete supply.
   expect(heading).not.toHaveTextContent(/three/i)
 })
 
-it('shows a complete Chinese title without the repeated 哪个 phrasing when the language is zh', async () => {
+it('shows the product-owner Chinese title and vendor descriptions verbatim when the language is zh', async () => {
   const zhI18n = createInstance()
   await zhI18n.init({
     lng: 'zh',
@@ -57,6 +57,15 @@ it('shows a complete Chinese title without the repeated 哪个 phrasing when the
   )
 
   const heading = screen.getByRole('heading', { level: 2 })
-  expect(heading).toHaveTextContent(/^你选的模型，就是实际调用的官方模型$/)
-  expect(heading).not.toHaveTextContent(/哪个|三家/)
+  expect(heading).toHaveTextContent(/^多家海外模型，一个入口直连$/)
+  expect(heading).not.toHaveTextContent(/三家/)
+  expect(
+    screen.getByText('官方 GPT 系列，经 TokenLink 国内直连调用。')
+  ).toBeInTheDocument()
+  expect(
+    screen.getByText('官方 Gemini 系列，不经过多级代理转接。')
+  ).toBeInTheDocument()
+  expect(
+    screen.getByText('官方 Claude 系列，不掺入其他模型。')
+  ).toBeInTheDocument()
 })

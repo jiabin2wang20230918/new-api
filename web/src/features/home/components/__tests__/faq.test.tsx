@@ -34,11 +34,16 @@ import { STATUS_QUERY_KEY, type StatusData } from '@/lib/status-query'
 
 import { FAQ } from '../sections/faq'
 
-const PAYMENT_QUESTION =
-  'How do I top up, and which payment methods are supported?'
-const PAYMENT_ANSWER =
-  'Sign in and open the top-up page in the console to see the online payment and redemption code options currently available.'
-const HARD_CODED_PAYMENT_BRANDS = /wechat|alipay|微信|支付宝|支付寶/i
+const ACCOUNT_QUESTION = 'How do I get an account?'
+const ACCOUNT_ANSWER =
+  'Accounts are opened for business customers. Contact us to open one; if you already have an account, sign in to the console directly.'
+const BUILT_IN_QUESTIONS = [
+  ACCOUNT_QUESTION,
+  'Which clients and tools are supported?',
+  'How are API keys managed?',
+  'Where can I see usage and charges?',
+  'How are my data and privacy handled?',
+]
 
 let client: QueryClient
 
@@ -64,39 +69,24 @@ function renderFAQ(status: StatusData) {
   )
 }
 
-it('shows six built-in questions and expands the payment answer when no admin FAQ is configured', async () => {
+it('shows the five built-in integration questions and expands the account answer when no admin FAQ is configured', async () => {
   const user = userEvent.setup()
   renderFAQ({})
 
+  expect(screen.getByRole('heading', { name: 'Integration FAQ' })).toBeVisible()
   expect(
-    screen.getByRole('heading', { name: 'Questions before you top up' })
-  ).toBeVisible()
-  expect(screen.getAllByRole('button')).toHaveLength(6)
-  const trigger = screen.getByRole('button', { name: PAYMENT_QUESTION })
+    screen.getAllByRole('button').map((button) => button.textContent)
+  ).toEqual(BUILT_IN_QUESTIONS)
+  const trigger = screen.getByRole('button', { name: ACCOUNT_QUESTION })
   expect(trigger).toHaveAttribute('aria-expanded', 'false')
 
   await user.click(trigger)
 
   expect(trigger).toHaveAttribute('aria-expanded', 'true')
-  expect(await screen.findByText(PAYMENT_ANSWER)).toBeVisible()
+  expect(await screen.findByText(ACCOUNT_ANSWER)).toBeVisible()
 })
 
-it('separates the non-expiring wallet balance from API keys that can expire', async () => {
-  const user = userEvent.setup()
-  renderFAQ({})
-
-  await user.click(
-    screen.getByRole('button', { name: 'Does my balance expire?' })
-  )
-
-  expect(
-    await screen.findByText(
-      'Your wallet balance has no expiry date and is not cleared over time. API keys (tokens) are different: you can set an expiry date when creating one. Subscription plans, if any, follow their own validity periods.'
-    )
-  ).toBeVisible()
-})
-
-it('renders the Chinese payment answer that points to the top-up page', async () => {
+it('asks no top-up, payment or VPN questions in the Chinese built-in FAQ', async () => {
   const user = userEvent.setup()
   // Scope the Chinese instance to this render through I18nextProvider only.
   // `.use(initReactI18next)` would make it react-i18next's global default and
@@ -118,13 +108,16 @@ it('renders the Chinese payment answer that points to the top-up page', async ()
     </I18nextProvider>
   )
 
-  await user.click(
-    screen.getByRole('button', { name: '如何充值？支持哪些支付方式？' })
-  )
+  expect(screen.getByRole('heading', { name: '接入常见问题' })).toBeVisible()
+  for (const button of screen.getAllByRole('button')) {
+    expect(button.textContent).not.toMatch(/充值|支付|翻墙|余额/)
+  }
+
+  await user.click(screen.getByRole('button', { name: '如何开通账号？' }))
 
   expect(
     await screen.findByText(
-      '登录后在控制台充值页查看当前支持的在线支付与兑换码方式。'
+      '账号面向企业客户开通。如需开通，请与我们联系；已有账号可直接登录控制台。'
     )
   ).toBeVisible()
 })
@@ -140,13 +133,14 @@ const LOCALES: Record<string, { translation: Record<string, string> }> = {
 }
 
 it.each(Object.entries(LOCALES))(
-  'keeps the %s payment FAQ free of hard-coded payment brands',
+  'translates every built-in FAQ question in %s',
   (_lng, locale) => {
     const dictionary = locale.translation
 
-    expect(dictionary[PAYMENT_QUESTION]).toBeTruthy()
-    expect(dictionary[PAYMENT_ANSWER]).toBeTruthy()
-    expect(dictionary[PAYMENT_ANSWER]).not.toMatch(HARD_CODED_PAYMENT_BRANDS)
+    for (const question of BUILT_IN_QUESTIONS) {
+      expect(dictionary[question]).toBeTruthy()
+    }
+    expect(dictionary[ACCOUNT_ANSWER]).toBeTruthy()
   }
 )
 
@@ -159,7 +153,7 @@ it('prefers the admin FAQ when it is enabled and has entries', () => {
   expect(screen.getAllByRole('button')).toHaveLength(1)
   expect(screen.getByRole('button', { name: 'Admin question' })).toBeVisible()
   expect(
-    screen.queryByRole('button', { name: PAYMENT_QUESTION })
+    screen.queryByRole('button', { name: ACCOUNT_QUESTION })
   ).not.toBeInTheDocument()
 })
 
@@ -181,9 +175,9 @@ it.each([
   ({ status }) => {
     renderFAQ(status)
 
-    expect(screen.getAllByRole('button')).toHaveLength(6)
-    expect(
-      screen.getByRole('button', { name: PAYMENT_QUESTION })
-    ).toBeVisible()
+    expect(screen.getAllByRole('button')).toHaveLength(
+      BUILT_IN_QUESTIONS.length
+    )
+    expect(screen.getByRole('button', { name: ACCOUNT_QUESTION })).toBeVisible()
   }
 )

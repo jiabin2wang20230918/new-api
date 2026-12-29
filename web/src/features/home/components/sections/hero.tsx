@@ -36,9 +36,9 @@ export function Hero(props: HeroProps) {
   const { t } = useTranslation()
 
   const sellingPoints = [
-    t('100% full-strength'),
-    t('Transparent billing'),
-    t('Data security'),
+    t('Unified API'),
+    t('Official models'),
+    t('Usage records'),
   ]
 
   return (
@@ -73,25 +73,27 @@ export function Hero(props: HeroProps) {
               <span className='absolute inline-flex h-full w-full animate-ping rounded-full bg-blue-400 opacity-75' />
               <span className='relative inline-flex size-1.5 rounded-full bg-blue-500 dark:bg-blue-400' />
             </span>
-            <span>{t('One entry point, official models')}</span>
+            <span>{t('Model API service for businesses')}</span>
           </div>
 
           {/* Two wrapping halves: on narrow screens the title breaks after the
-              comma instead of inside a CJK word such as 纯血 */}
+              comma instead of inside a CJK word */}
           <h1
             className='landing-animate-fade-up flex flex-wrap gap-x-[0.25em] text-[clamp(2.25rem,8vw,3rem)] leading-[1.15] font-bold tracking-tight break-keep xl:text-[3.5rem]'
             style={{ animationDelay: '60ms' }}
           >
-            <span>{t('Pure models,')}</span>{' '}
+            <span>{t('One API,')}</span>{' '}
             <span className='bg-gradient-to-r from-blue-400 via-violet-400 to-purple-500 bg-clip-text text-transparent'>
-              {t('never watered down')}
+              {t('for mainstream AI models')}
             </span>
           </h1>
           <p
             className='landing-animate-fade-up text-muted-foreground mt-5 max-w-xl text-lg leading-snug opacity-0 md:text-xl'
             style={{ animationDelay: '90ms' }}
           >
-            {t('Top global models, direct from China. No VPN, pay as you go.')}
+            {t(
+              'TokenLink gives business and developer teams one API for calling models, with API key management and usage records in the console.'
+            )}
           </p>
 
           <div
@@ -113,24 +115,17 @@ export function Hero(props: HeroProps) {
               <>
                 <Button
                   className='group h-11 rounded-lg px-5 text-sm font-medium'
-                  render={<Link to='/sign-up' />}
+                  render={<Link to='/sign-in' />}
                 >
-                  {t('Sign up and pay as you go')}
+                  {t('Sign in to the console')}
                   <ArrowRight className='ml-1.5 size-4 transition-transform duration-200 group-hover:translate-x-0.5' />
-                </Button>
-                <Button
-                  variant='outline'
-                  className='border-border/50 hover:border-border hover:bg-muted/50 h-11 rounded-lg px-5 text-sm font-medium'
-                  render={<Link to='/pricing' />}
-                >
-                  {t('View Pricing')}
                 </Button>
                 <DocsLinkButton>{t('Docs')}</DocsLinkButton>
               </>
             )}
           </div>
 
-          {/* Three short selling points */}
+          {/* Three short capability tags */}
           <ul
             className='landing-animate-fade-up text-foreground/80 mt-6 flex flex-wrap items-center gap-x-5 gap-y-2 text-sm font-medium opacity-0'
             style={{ animationDelay: '210ms' }}

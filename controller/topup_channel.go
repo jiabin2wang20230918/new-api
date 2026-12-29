@@ -71,6 +71,15 @@ func listPublicPaymentChannels() []publicPaymentChannel {
 	for _, channel := range enabledEpayChannels() {
 		item := newPublicPaymentChannel(channel.Id, channel.Name, paymentChannelProviderEpay, channel.SortOrder, channel.PaymentChannelLimits)
 		item.ChannelType = channel.ChannelType
+		// The page disables base amounts above MaxAmount, so it also carries the
+		// Epay order limit; RequestEpay enforces the limit on the payable amount.
+		epayMaxBase := epayChannelMaxBaseAmount(channel.PaymentChannelLimits)
+		if epayMaxBase <= 0 {
+			continue
+		}
+		if item.MaxAmount <= 0 || item.MaxAmount > epayMaxBase {
+			item.MaxAmount = epayMaxBase
+		}
 		channels = append(channels, item)
 	}
 	if isBepusdtTopUpEnabled() {
@@ -126,6 +135,27 @@ func resolveEpayCallbackClient(params map[string]string) (client *epay.Client, c
 		}
 	}
 	return GetEpayClient(), ""
+}
+
+// epayChannelMaxBaseAmount returns the largest base CNY amount, in cents,
+// whose payable amount on the channel, fee included, stays within the Epay
+// order limit, or 0 when none does.
+func epayChannelMaxBaseAmount(limits operation_setting.PaymentChannelLimits) float64 {
+	limit := decimal.NewFromFloat(operation_setting.EpayMaxPayMoney)
+	base := limit
+	if limits.FeePolicy == operation_setting.FeePolicyCustomerSurcharge {
+		rate := decimal.NewFromFloat(limits.FeeRate).Div(decimal.NewFromInt(100))
+		base = limit.Sub(decimal.NewFromFloat(limits.FixedFee)).Div(decimal.NewFromInt(1).Add(rate)).RoundFloor(2)
+	}
+	// Fee rounding can push the estimate a cent over the limit.
+	cent := decimal.New(1, -2)
+	for base.IsPositive() {
+		if _, payable := limits.Fee(base.InexactFloat64()); epayPayMoneyAllowed(payable) {
+			return base.InexactFloat64()
+		}
+		base = base.Sub(cent)
+	}
+	return 0
 }
 
 // round2 rounds a CNY amount to cents.

@@ -193,12 +193,34 @@ export function getMinTopupAmount(topupInfo: TopupInfo | null): number {
 }
 
 /**
- * Generate preset amounts based on minimum topup
+ * Generate preset amounts based on minimum topup. Amounts above maxAmount
+ * (the Epay single-order limit, 0 for none) become one maxAmount preset.
  */
-export function generatePresetAmounts(minAmount: number): PresetAmount[] {
-  return DEFAULT_PRESET_MULTIPLIERS.map((multiplier) => ({
-    value: minAmount * multiplier,
-  }))
+export function generatePresetAmounts(
+  minAmount: number,
+  maxAmount = 0
+): PresetAmount[] {
+  const values = DEFAULT_PRESET_MULTIPLIERS.map((multiplier) => {
+    const value = minAmount * multiplier
+    return maxAmount > 0 ? Math.min(value, maxAmount) : value
+  })
+  return [...new Set(values)].map((value) => ({ value }))
+}
+
+/**
+ * Whether an amount exceeds a payment method's Epay single-order limit.
+ * Presets are exempt: the server already limited them by their actual
+ * payment, discount included.
+ */
+export function exceedsMaxTopup(
+  amount: number,
+  maxTopup: number | undefined,
+  presetAmounts: PresetAmount[]
+): boolean {
+  if (!maxTopup || maxTopup <= 0 || amount <= maxTopup) {
+    return false
+  }
+  return !presetAmounts.some((preset) => preset.value === amount)
 }
 
 /**

@@ -26,6 +26,11 @@ type PaymentSetting struct {
 
 const CurrentComplianceTermsVersion = "v1"
 
+// EpayMaxPayMoney is the most one Epay order may charge, in the money sent to
+// the gateway (CNY, after price, group ratio, discount and channel fee). The
+// gateway refuses larger orders.
+const EpayMaxPayMoney = 2000.0
+
 const (
 	EpaySignTypeMD5 = "MD5"
 	EpaySignTypeRSA = "RSA"

@@ -20,7 +20,7 @@ For commercial licensing, please contact support@quantumnous.com
  * Home page constants
  * All hardcoded data for home page sections
  */
-import { type TFunction } from 'i18next'
+import type { TFunction } from 'i18next'
 
 // Layout - Main base classes
 export const MAIN_BASE_CLASSES = 'bg-background text-foreground w-full'
@@ -74,14 +74,14 @@ export const TOP_MODEL_VENDORS = [
     vendor: 'Google',
     model: 'Gemini',
     icon: 'Gemini.Color',
-    description: 'Official Gemini models, called through official channels.',
+    description: 'Official Gemini models, with no multi-level proxy relays.',
   },
   {
     id: 'anthropic',
     vendor: 'Anthropic',
     model: 'Claude',
     icon: 'Claude.Color',
-    description: 'Official Claude models, ready to use with Claude Code.',
+    description: 'Official Claude models, with no other models mixed in.',
   },
 ] as const
 

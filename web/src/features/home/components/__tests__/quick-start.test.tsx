@@ -66,11 +66,11 @@ it('points to the docs for client setup without inline config', () => {
   const { container } = renderQuickStart({})
 
   expect(
-    screen.getByRole('heading', { level: 2, name: '常用 AI 工具都能接' })
+    screen.getByRole('heading', { level: 2, name: '兼容主流客户端与开发工具' })
   ).toBeInTheDocument()
   expect(
     screen.getByText(
-      'Claude Code、Codex、Gemini CLI、Cursor、Cherry Studio 等客户端的配置步骤都在文档里。'
+      'Claude Code、Codex、Gemini CLI、Cursor、Cherry Studio 等客户端的接入说明见文档。'
     )
   ).toBeInTheDocument()
   // Setup details live in the docs: no code blocks, copy buttons, or keys.

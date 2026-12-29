@@ -30,11 +30,11 @@ it('gives the section heading room for one desktop line and balances any wrap so
 
   const heading = screen.getByRole('heading', {
     level: 2,
-    name: 'Official direct access, usable in China, clear billing',
+    name: 'A unified model API for business teams',
   })
 
-  // 18 CJK characters at md:text-3xl (30px) need ~540px; max-w-lg (512px)
-  // pushed the last character onto its own line at 1440px desktop width.
+  // Long CJK headings at md:text-3xl (30px) need more than max-w-lg (512px);
+  // that width pushed the last character onto its own line at 1440px.
   expect(heading).toHaveClass('text-balance')
   expect(heading.parentElement).toHaveClass('max-w-2xl')
   expect(heading.parentElement).not.toHaveClass('max-w-lg')
