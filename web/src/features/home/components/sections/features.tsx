@@ -43,15 +43,15 @@ export function Features(_props: FeaturesProps) {
   }[] = [
     {
       num: '01',
-      title: t('Official direct connection'),
+      title: t('Unified API'),
       desc: t(
-        'Requests go through official channels instead of being passed along a chain of proxies. One account and one API key are enough to get started.'
+        'Call models from several vendors with one endpoint and one API key. The OpenAI, Anthropic (Claude) and Gemini API formats are supported.'
       ),
       pills: TOP_MODEL_VENDORS.map((v) => ({ label: v.vendor, icon: v.icon })),
     },
     {
       num: '02',
-      title: t('Never watered down, never swapped'),
+      title: t('Official models'),
       desc: t(
         'The model you choose is the matching official model, under its official model name. No other model is used in its place.'
       ),
@@ -59,45 +59,35 @@ export function Features(_props: FeaturesProps) {
     },
     {
       num: '03',
-      title: t('No VPN needed in China, multi-route acceleration'),
+      title: t('API key management'),
       desc: t(
-        'Reachable directly from networks in China, with traffic scheduled across multiple routes to reduce dropped connections and lag. No VPN or extra proxy tools required.'
+        'Create separate API keys for different projects or members, set expiry dates and usage limits, and disable or delete a key at any time.'
       ),
-      pills: [
-        { label: t('No VPN needed') },
-        { label: t('Multi-route acceleration') },
-      ],
+      pills: [{ label: t('Multiple keys') }, { label: t('Usage limits') }],
     },
     {
       num: '04',
-      title: t('Transparent billing, balance never expires'),
+      title: t('Usage records'),
       desc: t(
-        'Each call is charged by model price and actual usage, and every charge is listed in the usage logs. No monthly fee, and your wallet balance never expires.'
+        'Each call is charged by model price and actual usage. Call time, model and token usage are listed in the console usage logs.'
       ),
-      pills: [
-        { label: t('Pay as you go') },
-        { label: t('No monthly fee') },
-        { label: t('Wallet balance never expires') },
-      ],
+      pills: [{ label: t('Usage logs') }],
     },
     {
       num: '05',
       title: t('Data security'),
       desc: t(
-        'Requests are encrypted over HTTPS and forwarded through official channels. If an API key leaks, disable or delete it in the console at any time.'
+        'Requests are encrypted over HTTPS. If an API key leaks, disable or delete it in the console at any time.'
       ),
-      pills: [
-        { label: t('HTTPS encryption') },
-        { label: t('Key management') },
-      ],
+      pills: [{ label: t('HTTPS encryption') }],
     },
     {
       num: '06',
-      title: t('High concurrency and business needs'),
+      title: t('Business inquiries'),
       desc: t(
-        'Pay-as-you-go covers everyday personal use. For high concurrency or custom business needs, contact support to learn more.'
+        'For high concurrency, dedicated configuration or other business needs, contact us to discuss.'
       ),
-      pills: [{ label: t('Contact support') }],
+      pills: [{ label: t('Contact us') }],
     },
   ]
 
@@ -106,10 +96,10 @@ export function Features(_props: FeaturesProps) {
       <div className='mx-auto max-w-6xl'>
         <AnimateInView className='mb-16 max-w-2xl'>
           <p className='text-muted-foreground mb-3 text-xs font-medium tracking-widest uppercase'>
-            {t('Why choose TokenLink')}
+            {t('Service capabilities')}
           </p>
           <h2 className='text-2xl leading-tight font-bold tracking-tight text-balance md:text-3xl'>
-            {t('Official direct access, usable in China, clear billing')}
+            {t('A unified model API for business teams')}
           </h2>
         </AnimateInView>
 

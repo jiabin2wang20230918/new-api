@@ -39,17 +39,17 @@ export function QuickStart() {
             text-pretty avoids a lone trailing word when it does wrap */}
         <div className='max-w-3xl'>
           <p className='text-muted-foreground mb-3 text-xs font-medium tracking-widest uppercase'>
-            {t('Quick setup')}
+            {t('Integration')}
           </p>
           <h2
             id='home-quick-start-title'
             className='text-2xl leading-tight font-bold tracking-tight md:text-3xl'
           >
-            {t('Works with the AI tools you already use')}
+            {t('Compatible with mainstream clients and tools')}
           </h2>
           <p className='text-muted-foreground mt-3 text-sm leading-relaxed text-pretty md:text-base'>
             {t(
-              'Setup steps for Claude Code, Codex, Gemini CLI, Cursor, Cherry Studio and more are in the docs.'
+              'Integration guides for Claude Code, Codex, Gemini CLI, Cursor, Cherry Studio and other clients are in the docs.'
             )}
           </p>
         </div>

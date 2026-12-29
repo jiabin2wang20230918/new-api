@@ -23,6 +23,8 @@ import { useTranslation } from 'react-i18next'
 import { AnimateInView } from '@/components/animate-in-view'
 import { Button } from '@/components/ui/button'
 
+import { DocsLinkButton } from '../docs-link-button'
+
 interface CTAProps {
   className?: string
   isAuthenticated?: boolean
@@ -54,29 +56,23 @@ export function CTA(props: CTAProps) {
         animation='scale-in'
       >
         <h2 className='text-2xl leading-tight font-bold tracking-tight md:text-4xl'>
-          {t('Direct from China, no VPN')}
+          {t('One console')}
           <br />
           <span className='bg-gradient-to-r from-blue-400 via-violet-400 to-purple-500 bg-clip-text text-transparent'>
-            {t('Pay only for what you use')}
+            {t('for API keys and usage')}
           </span>
         </h2>
         <p className='text-muted-foreground/80 mx-auto mt-5 max-w-md text-sm leading-relaxed md:text-base'>
           {t(
-            'No monthly fee, and your wallet balance never expires. Start with a small top-up.'
+            'Business customers with an account can sign in to create API keys, view usage details and manage their account.'
           )}
         </p>
         <div className='mt-8 flex flex-wrap items-center justify-center gap-3'>
-          <Button className='group rounded-lg' render={<Link to='/sign-up' />}>
-            {t('Sign up and pay as you go')}
+          <Button className='group rounded-lg' render={<Link to='/sign-in' />}>
+            {t('Sign in to the console')}
             <ArrowRight className='ml-1 size-3.5 transition-transform duration-200 group-hover:translate-x-0.5' />
           </Button>
-          <Button
-            variant='outline'
-            className='border-border/50 hover:border-border hover:bg-muted/50 rounded-lg'
-            render={<Link to='/pricing' />}
-          >
-            {t('View Pricing')}
-          </Button>
+          <DocsLinkButton>{t('Docs')}</DocsLinkButton>
         </div>
       </AnimateInView>
     </section>

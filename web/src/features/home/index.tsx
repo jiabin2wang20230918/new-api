@@ -34,7 +34,6 @@ import {
   HowItWorks,
   Models,
   QuickStart,
-  Stats,
 } from './components'
 import { useHomePageContent } from './hooks'
 
@@ -133,7 +132,6 @@ export function Home() {
     <PublicLayout showMainContainer={false}>
       <Hero isAuthenticated={isAuthenticated} />
       <QuickStart />
-      <Stats />
       <Features />
       <Models />
       <HowItWorks />

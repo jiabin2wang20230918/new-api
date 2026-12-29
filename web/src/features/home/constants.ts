@@ -20,7 +20,7 @@ For commercial licensing, please contact support@quantumnous.com
  * Home page constants
  * All hardcoded data for home page sections
  */
-import { type TFunction } from 'i18next'
+import type { TFunction } from 'i18next'
 
 // Layout - Main base classes
 export const MAIN_BASE_CLASSES = 'bg-background text-foreground w-full'
@@ -66,8 +66,7 @@ export const TOP_MODEL_VENDORS = [
     vendor: 'OpenAI',
     model: 'GPT',
     icon: 'OpenAI',
-    description:
-      'Official GPT models, called through TokenLink with direct access from China.',
+    description: 'Official GPT models, called through the unified API.',
   },
   {
     id: 'google',

@@ -18,8 +18,13 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { createFileRoute, redirect } from '@tanstack/react-router'
 
+import { isPublicSignupOpenForGuard } from '@/features/auth/lib/public-signup'
+
 export const Route = createFileRoute('/(auth)/register')({
-  beforeLoad: ({ location }) => {
+  beforeLoad: async ({ context, location }) => {
+    if (!(await isPublicSignupOpenForGuard(context.queryClient))) {
+      throw redirect({ to: '/sign-in', replace: true })
+    }
     throw redirect({
       to: '/sign-up',
       search: location.search,

@@ -22,7 +22,7 @@ import { expect, it } from 'vitest'
 
 import { HeroTerminalDemo } from '../hero-terminal-demo'
 
-it('opens on the Claude messages demo with the direct route shown', () => {
+it('opens on the Claude messages demo with the application-to-official-model route shown', () => {
   render(<HeroTerminalDemo />)
 
   expect(screen.getByRole('button', { name: 'Claude' })).toHaveAttribute(
@@ -34,9 +34,10 @@ it('opens on the Claude messages demo with the direct route shown', () => {
     'false'
   )
   expect(screen.getByText('/v1/messages')).toBeInTheDocument()
-  expect(screen.getByText('Official direct connection')).toBeInTheDocument()
-  expect(screen.getByText('Users in China')).toBeInTheDocument()
+  expect(screen.getByText('API example')).toBeInTheDocument()
+  expect(screen.getByText('Your application')).toBeInTheDocument()
   expect(screen.getByText('Official channels')).toBeInTheDocument()
+  expect(screen.queryByText(/China|VPN/)).toBeNull()
 })
 
 it('switches to the Gemini demo when its tab is clicked', async () => {

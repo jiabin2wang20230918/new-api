@@ -16,7 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { KeyRound, Terminal, Wallet } from 'lucide-react'
+import { KeyRound, LogIn, Terminal } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
 import { AnimateInView } from '@/components/animate-in-view'
@@ -27,25 +27,23 @@ export function HowItWorks() {
   const steps = [
     {
       num: '1',
-      title: t('Sign up and create an API key'),
+      title: t('Sign in to the console'),
+      desc: t('Sign in to the console with the account opened for you.'),
+      icon: <LogIn className='size-6' strokeWidth={1.5} />,
+    },
+    {
+      num: '2',
+      title: t('Create an API key'),
       desc: t(
-        'After signing up, create an API key (token) in the console. You can create more than one.'
+        'Create API keys in the console and manage them separately by project or member.'
       ),
       icon: <KeyRound className='size-6' strokeWidth={1.5} />,
     },
     {
-      num: '2',
-      title: t('Top up a small amount'),
-      desc: t(
-        'Add funds to your wallet as needed. Pay as you go with no monthly fee, and the balance never expires.'
-      ),
-      icon: <Wallet className='size-6' strokeWidth={1.5} />,
-    },
-    {
       num: '3',
-      title: t('Paste the address and start'),
+      title: t('Connect your application'),
       desc: t(
-        'Enter the address and key in your tool to start calling. Every charge shows up in the usage logs.'
+        'Enter the endpoint and key in your application or tool to start calling. Call details are listed in the usage logs.'
       ),
       icon: <Terminal className='size-6' strokeWidth={1.5} />,
     },
@@ -56,10 +54,10 @@ export function HowItWorks() {
       <div className='mx-auto max-w-6xl'>
         <AnimateInView className='mb-16 text-center md:mb-20'>
           <p className='text-muted-foreground mb-3 text-xs font-medium tracking-widest uppercase'>
-            {t('How to get started')}
+            {t('Integration process')}
           </p>
           <h2 className='text-2xl font-bold tracking-tight md:text-3xl'>
-            {t('Get started in three steps')}
+            {t('Integrate in three steps')}
           </h2>
         </AnimateInView>
 

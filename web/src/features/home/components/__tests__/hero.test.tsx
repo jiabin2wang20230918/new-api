@@ -67,41 +67,34 @@ function renderHero(isAuthenticated: boolean) {
 // The CTAs are <a> elements rendered through Base UI Button, which keeps
 // role="button" on them, so they are queried by that role and their href.
 
-it('sends visitors to sign-up and leads with pure, never watered-down models', async () => {
+it('sends signed-out visitors to sign in with no sign-up or pricing call to action', async () => {
   const { container } = renderHero(false)
 
-  const signUp = await screen.findByRole('button', {
-    name: 'Sign up and pay as you go',
+  const signIn = await screen.findByRole('button', {
+    name: 'Sign in to the console',
   })
-  expect(signUp).toHaveAttribute('href', '/sign-up')
-  expect(screen.queryByRole('button', { name: 'Get Started' })).toBeNull()
-  const title = screen.getByRole('heading', { level: 1 })
-  expect(title).toHaveTextContent('Pure models,')
-  expect(title).toHaveTextContent(/never watered down$/)
-  // The title must not present the example vendors as the complete supply.
-  expect(title).not.toHaveTextContent(/GPT|Gemini|Claude|three/i)
-  expect(
-    screen.getByText(
-      'Top global models, direct from China. No VPN, pay as you go.'
-    )
-  ).toBeInTheDocument()
-  // The hero is about the models, not about keeping existing code.
-  expect(container.textContent).not.toMatch(/existing code/i)
-  const points = screen
-    .getByText('100% full-strength')
-    .closest('ul') as HTMLElement
-  expect(
-    within(points)
-      .getAllByRole('listitem')
-      .map((item) => item.textContent)
-  ).toEqual(['100% full-strength', 'Transparent billing', 'Data security'])
+  expect(signIn).toHaveAttribute('href', '/sign-in')
+  expect(container.querySelector('a[href="/sign-up"]')).toBeNull()
+  expect(container.querySelector('a[href="/pricing"]')).toBeNull()
   expect(screen.getByRole('button', { name: 'Docs' })).toHaveAttribute(
     'href',
     'https://docs.tokenlink.one'
   )
+  const title = screen.getByRole('heading', { level: 1 })
+  expect(title).toHaveTextContent('One API,')
+  expect(title).toHaveTextContent(/for mainstream AI models$/)
+  // The title must not present the example vendors as the complete supply.
+  expect(title).not.toHaveTextContent(/GPT|Gemini|Claude|three/i)
+  const points = screen.getByText('Usage records').closest('ul') as HTMLElement
+  expect(
+    within(points)
+      .getAllByRole('listitem')
+      .map((item) => item.textContent)
+  ).toEqual(['Unified API', 'Official models', 'Usage records'])
+  expect(container.textContent).not.toMatch(/VPN|pay as you go|sign up/i)
 })
 
-it('shows the exact Chinese title and three short tags when the language is zh', async () => {
+it('shows the neutral business title and tags without consumer promotion when the language is zh', async () => {
   const zhI18n = createInstance()
   await zhI18n.init({
     lng: 'zh',
@@ -129,14 +122,20 @@ it('shows the exact Chinese title and three short tags when the language is zh',
 
   const title = await screen.findByRole('heading', { level: 1 })
   // The space between the two halves only exists for the accessible name.
-  expect(title).toHaveTextContent(/^纯血模型，\s?不掺水$/)
-  const points = screen.getByText('100% 满血').closest('ul') as HTMLElement
+  expect(title).toHaveTextContent(/^统一接口，\s?接入主流大模型$/)
+  const points = screen.getByText('用量记录').closest('ul') as HTMLElement
   expect(
     within(points)
       .getAllByRole('listitem')
       .map((item) => item.textContent)
-  ).toEqual(['100% 满血', '收费透明', '数据安全'])
-  expect(container.textContent).not.toContain('原来的代码')
+  ).toEqual(['统一接口', '官方模型', '用量记录'])
+  expect(screen.getByRole('button', { name: '登录控制台' })).toHaveAttribute(
+    'href',
+    '/sign-in'
+  )
+  expect(container.textContent).not.toMatch(
+    /翻墙|国内直连|注册|充值|按量付费|满血|纯血/
+  )
 })
 
 it('keeps signed-in users on the dashboard route', async () => {
@@ -146,6 +145,6 @@ it('keeps signed-in users on the dashboard route', async () => {
     await screen.findByRole('button', { name: 'Go to Dashboard' })
   ).toHaveAttribute('href', '/dashboard')
   expect(
-    screen.queryByRole('button', { name: 'Sign up and pay as you go' })
+    screen.queryByRole('button', { name: 'Sign in to the console' })
   ).toBeNull()
 })
