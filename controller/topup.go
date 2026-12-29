@@ -28,17 +28,19 @@ import (
 func GetTopUpInfo(c *gin.Context) {
 	complianceConfirmed := operation_setting.IsPaymentComplianceConfirmed()
 
-	// Epay orders cannot exceed EpayMaxPayMoney: presets, methods and the
-	// client-side custom amount are limited to the user's largest amount.
+	// Epay orders cannot exceed EpayMaxPayMoney, channel fee included:
+	// presets, methods and the client-side custom amount are limited to the
+	// user's largest amount.
 	group, _ := model.GetUserGroup(c.GetInt("id"), true)
 	epayEnabled := isEpayTopUpEnabled() || len(enabledEpayChannels()) > 0
 	var epayMaxTopUp int64
 	var epayMaxPayMoney float64
 	amountOptions := operation_setting.GetPaymentSetting().AmountOptions
 	if epayEnabled {
-		epayMaxTopUp = getEpayMaxTopUp(group)
+		maxBaseMoney := epayMaxBaseMoney()
+		epayMaxTopUp = getEpayMaxTopUp(group, maxBaseMoney)
 		epayMaxPayMoney = operation_setting.EpayMaxPayMoney
-		amountOptions = limitEpayAmountOptions(amountOptions, epayMaxTopUp, group)
+		amountOptions = limitEpayAmountOptions(amountOptions, epayMaxTopUp, group, maxBaseMoney)
 	}
 
 	// 获取支付方式。复制每一项，避免把 max_topup 写进全局配置。
@@ -232,17 +234,41 @@ func getPayMoney(amount int64, group string) float64 {
 // epayPayMoneyAllowed reports whether money, rounded to the cents sent to the
 // gateway, stays within the single Epay order limit.
 func epayPayMoneyAllowed(money float64) bool {
-	return decimal.NewFromFloat(money).Round(2).LessThanOrEqual(decimal.NewFromFloat(operation_setting.EpayMaxPayMoney))
+	return moneyWithinCents(money, operation_setting.EpayMaxPayMoney)
+}
+
+// moneyWithinCents reports whether money, rounded to cents, does not exceed limit.
+func moneyWithinCents(money float64, limit float64) bool {
+	return decimal.NewFromFloat(money).Round(2).LessThanOrEqual(decimal.NewFromFloat(limit))
 }
 
 func epayPayMoneyLimitError() error {
 	return common.NewMessage("A single payment cannot exceed ¥{{max}}", map[string]any{"max": operation_setting.EpayMaxPayMoney})
 }
 
+// epayMaxBaseMoney returns the largest base CNY amount, before any channel
+// fee, that the shared presets and custom amount may carry. The legacy
+// gateway charges no fee, so it is the Epay order limit itself. With
+// multi-channel Epay the presets are shared by every enabled channel, so it
+// is the smallest channel cap: the strictest customer surcharge decides and
+// every preset stays payable on every enabled Epay channel. A channel's own
+// max_amount is a per-channel range and does not lower the presets; channels
+// that cannot take any amount are not listed and are skipped here too.
+func epayMaxBaseMoney() float64 {
+	maxBase := operation_setting.EpayMaxPayMoney
+	for _, channel := range enabledEpayChannels() {
+		if channelMax := epayChannelMaxBaseAmount(channel.PaymentChannelLimits); channelMax > 0 {
+			maxBase = min(maxBase, channelMax)
+		}
+	}
+	return maxBase
+}
+
 // getEpayMaxTopUp returns the largest top-up amount, in request units, whose
-// undiscounted payment for the group stays within the Epay order limit, or 0
-// when no positive amount fits. RequestEpay still checks the actual money.
-func getEpayMaxTopUp(group string) int64 {
+// undiscounted base money for the group, rounded to cents, stays within
+// maxBaseMoney, or 0 when no positive amount fits. RequestEpay still checks
+// the actual money.
+func getEpayMaxTopUp(group string, maxBaseMoney float64) int64 {
 	topupGroupRatio := common.GetTopupGroupRatio(group)
 	if topupGroupRatio == 0 {
 		topupGroupRatio = 1
@@ -254,8 +280,8 @@ func getEpayMaxTopUp(group string) int64 {
 	if !unitMoney.IsPositive() {
 		return 0
 	}
-	// Money is sent in cents, so anything below limit + 0.005 rounds into it.
-	ceiling := decimal.NewFromFloat(operation_setting.EpayMaxPayMoney).Add(decimal.New(5, -3))
+	// Money is rounded to cents, so anything below limit + 0.005 rounds into it.
+	ceiling := decimal.NewFromFloat(maxBaseMoney).Add(decimal.New(5, -3))
 	maxAmount := ceiling.Div(unitMoney).Floor()
 	if !maxAmount.Mul(unitMoney).LessThan(ceiling) {
 		maxAmount = maxAmount.Sub(decimal.NewFromInt(1))
@@ -263,14 +289,14 @@ func getEpayMaxTopUp(group string) int64 {
 	return max(maxAmount.IntPart(), 0)
 }
 
-// limitEpayAmountOptions replaces each preset whose payment would exceed the
-// Epay order limit with maxTopUp, keeping the order and dropping duplicates,
-// so presets stored before the limit existed still obey it.
-func limitEpayAmountOptions(options []int, maxTopUp int64, group string) []int {
+// limitEpayAmountOptions replaces each preset whose base money would exceed
+// maxBaseMoney with maxTopUp, keeping the order and dropping duplicates, so
+// presets stored before the limit existed still obey it.
+func limitEpayAmountOptions(options []int, maxTopUp int64, group string, maxBaseMoney float64) []int {
 	limited := make([]int, 0, len(options))
 	for _, option := range options {
-		if !epayPayMoneyAllowed(getPayMoney(int64(option), group)) {
-			if maxTopUp <= 0 || !epayPayMoneyAllowed(getPayMoney(maxTopUp, group)) {
+		if !moneyWithinCents(getPayMoney(int64(option), group), maxBaseMoney) {
+			if maxTopUp <= 0 || !moneyWithinCents(getPayMoney(maxTopUp, group), maxBaseMoney) {
 				continue
 			}
 			option = int(maxTopUp)

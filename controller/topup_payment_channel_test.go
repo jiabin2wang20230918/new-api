@@ -654,6 +654,90 @@ func TestEpaySingleOrderLimit(t *testing.T) {
 		}
 	})
 
+	t.Run("multi-channel presets keep the payable within the limit", func(t *testing.T) {
+		operation_setting.Price = 7.3
+		paymentSetting.AmountDiscount = nil
+		paymentSetting.AmountOptions = []int{10, 20, 50, 100, 200, 500}
+		// The production channel: Alipay with a 2% customer surcharge.
+		alipay := operation_setting.EpayChannel{Id: "ali-fee", Name: "Alipay", ChannelType: "alipay", Enabled: true,
+			PayAddress: "https://pay-two.example.com", EpayId: "2002", EpayKey: "key-two",
+			PaymentChannelLimits: operation_setting.PaymentChannelLimits{MinAmount: 20, MaxAmount: 2000,
+				FeePolicy: operation_setting.FeePolicyCustomerSurcharge, FeeRate: 2}}
+		absorb := operation_setting.EpayChannel{Id: "wx-absorb", Name: "WeChat", ChannelType: "wxpay", Enabled: true,
+			PayAddress: "https://pay-one.example.com", EpayId: "1001", EpayKey: "key-one",
+			PaymentChannelLimits: operation_setting.PaymentChannelLimits{FeePolicy: operation_setting.FeePolicyMerchantAbsorb, FeeRate: 5}}
+		stricter := absorb
+		stricter.Id, stricter.PaymentChannelLimits = "wx-fee", operation_setting.PaymentChannelLimits{FeePolicy: operation_setting.FeePolicyCustomerSurcharge, FeeRate: 3}
+
+		cases := []struct {
+			name        string
+			channels    []operation_setting.EpayChannel
+			wantMaxTop  int64
+			wantOptions []int
+			wantMax     map[string]float64
+		}{
+			// 268 pays 1956.40 + 39.13 = 1995.53; 269 would pay 1963.70 + 39.27 = 2002.97.
+			{"customer surcharge of the only channel", []operation_setting.EpayChannel{alipay}, 268,
+				[]int{10, 20, 50, 100, 200, 268}, map[string]float64{"ali-fee": 1960.78}},
+			{"a merchant-absorbed fee does not lower the presets", []operation_setting.EpayChannel{alipay, absorb}, 268,
+				[]int{10, 20, 50, 100, 200, 268}, map[string]float64{"ali-fee": 1960.78, "wx-absorb": 2000}},
+			// 265 pays 1934.50 + 58.04 on the 3% channel; 266 would pay 1941.80, above its 1941.74 cap.
+			{"the strictest surcharge decides the shared presets", []operation_setting.EpayChannel{alipay, stricter}, 265,
+				[]int{10, 20, 50, 100, 200, 265}, map[string]float64{"ali-fee": 1960.78, "wx-fee": 1941.74}},
+		}
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				value, err := common.Marshal(tc.channels)
+				require.NoError(t, err)
+				require.NoError(t, operation_setting.UpdateEpayChannelsByJSON(string(value)))
+
+				recorder := performPaymentChannelRequest(GetTopUpInfo, http.MethodGet, "/api/user/topup/info", "", userId)
+				var response struct {
+					Data struct {
+						AmountOptions   []int `json:"amount_options"`
+						EpayMaxTopUp    int64 `json:"epay_max_topup"`
+						PaymentChannels []struct {
+							Id        string  `json:"id"`
+							MaxAmount float64 `json:"max_amount"`
+						} `json:"payment_channels"`
+					} `json:"data"`
+				}
+				require.NoError(t, common.Unmarshal(recorder.Body.Bytes(), &response), recorder.Body.String())
+				assert.Equal(t, tc.wantOptions, response.Data.AmountOptions)
+				assert.Equal(t, tc.wantMaxTop, response.Data.EpayMaxTopUp)
+				maxAmounts := map[string]float64{}
+				for _, channel := range response.Data.PaymentChannels {
+					maxAmounts[channel.Id] = channel.MaxAmount
+				}
+				assert.Equal(t, tc.wantMax, maxAmounts)
+
+				// The highest preset is payable on every enabled channel.
+				top := tc.wantOptions[len(tc.wantOptions)-1]
+				for _, channel := range tc.channels {
+					money, errorKey := payMoney(t, fmt.Sprintf(`{"amount":%d,"channel_id":%q}`, top, channel.Id))
+					assert.NotEmpty(t, money, "channel %s: %s", channel.Id, errorKey)
+				}
+			})
+		}
+
+		require.NoError(t, operation_setting.UpdateEpayChannelsByJSON(func() string {
+			value, err := common.Marshal([]operation_setting.EpayChannel{alipay})
+			require.NoError(t, err)
+			return string(value)
+		}()))
+		for _, tc := range []struct {
+			amount    int
+			wantMoney string
+		}{{268, "1995.53"}, {269, ""}} {
+			money, errorKey := payMoney(t, fmt.Sprintf(`{"amount":%d,"channel_id":"ali-fee"}`, tc.amount))
+			if tc.wantMoney == "" {
+				assert.Equal(t, limitErrorKey, errorKey, "amount %d", tc.amount)
+				continue
+			}
+			assert.Equal(t, tc.wantMoney, money, "amount %d: %s", tc.amount, errorKey)
+		}
+	})
+
 	t.Run("subscription Epay order", func(t *testing.T) {
 		cases := []struct {
 			planId  int

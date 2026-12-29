@@ -77,6 +77,28 @@ describe('listPaymentChannelOptions', () => {
     const options = listPaymentChannelOptions(ranged.slice(0, 1), 50)
     expect(options.map((option) => option.disabled)).toEqual([false])
   })
+
+  // The production Alipay channel: a 2% customer surcharge, with the
+  // max_amount the server derives from the 2000 CNY Epay order limit.
+  it('enables the 2% surcharge channel only while the payable fits 2000 CNY', () => {
+    const alipay = channel({
+      id: 'alipay',
+      channel_type: 'alipay',
+      min_amount: 20,
+      max_amount: 1960.78,
+      fee_policy: 'customer_surcharge',
+      fee_rate: 2,
+    })
+
+    const [top] = listPaymentChannelOptions([alipay], 268 * 7.3)
+    expect(top.disabled).toBe(false)
+    expect(top.quote).toEqual({ inRange: true, base: 1956.4, fee: 39.13, payable: 1995.53 })
+    expect(quotePaymentChannel(alipay, 1960.78).payable).toBe(2000)
+
+    const [above] = listPaymentChannelOptions([alipay], 269 * 7.3)
+    expect(above.disabled).toBe(true)
+    expect(above.quote.payable).toBe(2002.97)
+  })
 })
 
 describe('checkout countdown', () => {
