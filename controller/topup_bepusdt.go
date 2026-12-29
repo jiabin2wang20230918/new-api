@@ -72,7 +72,7 @@ func RequestBepusdtPay(c *gin.Context) {
 		return
 	}
 	id := c.GetInt("id")
-	if rejectInvalidTopUpQuota(c, id, req.Amount) {
+	if !topUpAmountInCNY() && rejectInvalidTopUpQuota(c, id, req.Amount) {
 		return
 	}
 	group, err := model.GetUserGroup(id, true)
@@ -80,32 +80,18 @@ func RequestBepusdtPay(c *gin.Context) {
 		paymentError(c, common.NewMessage("Failed to get the user group"))
 		return
 	}
-	baseAmount := round2(getPayMoney(req.Amount, group))
-	if baseAmount < 0.01 {
-		paymentError(c, common.NewMessage("Payment amount is too low"))
+	charge, err := quoteTopUpCharge(id, req.Amount, group, &channel.PaymentChannelLimits)
+	if err != nil {
+		paymentError(c, err)
 		return
 	}
-	if !channel.AmountInRange(baseAmount) {
-		paymentError(c, common.NewMessage("The top-up amount is outside the range supported by this payment channel"))
-		return
-	}
-	feeAmount, payableAmount := channel.Fee(baseAmount)
 
 	tradeNo := fmt.Sprintf("USR%dNO%s%d", id, common.GetRandomString(6), time.Now().Unix())
-	topUp := &model.TopUp{
-		UserId:          id,
-		Amount:          topUpStoredAmount(req.Amount),
-		Money:           baseAmount,
-		TradeNo:         tradeNo,
-		PaymentMethod:   channel.TradeType,
-		PaymentProvider: model.PaymentProviderBepusdt,
-		CreateTime:      time.Now().Unix(),
-		Status:          common.TopUpStatusPending,
-		ChannelId:       channel.Id,
-		FeeAmount:       feeAmount,
-		PayableAmount:   payableAmount,
-		ChainType:       channel.TradeType,
-	}
+	topUp := newChargedTopUp(id, tradeNo, charge)
+	topUp.PaymentMethod = channel.TradeType
+	topUp.PaymentProvider = model.PaymentProviderBepusdt
+	topUp.ChannelId = channel.Id
+	topUp.ChainType = channel.TradeType
 	if err := topUp.Insert(); err != nil {
 		logger.LogError(c.Request.Context(), common.LogText("BEpusdt failed to create top-up order user_id=%d trade_no=%s error=%q", id, tradeNo, err.Error()))
 		paymentError(c, common.NewMessage("Failed to create order"))
@@ -114,7 +100,7 @@ func RequestBepusdtPay(c *gin.Context) {
 
 	transaction, err := service.CreateBepusdtTransaction(c.Request.Context(), bepusdt.ApiUrl, bepusdt.ApiToken, service.BepusdtCreateRequest{
 		OrderId:     tradeNo,
-		Amount:      payableAmount,
+		Amount:      charge.PayMoney,
 		NotifyUrl:   bepusdtNotifyUrl(bepusdt),
 		RedirectUrl: paymentReturnPath("/wallet"),
 		TradeType:   channel.TradeType,
@@ -142,15 +128,15 @@ func RequestBepusdtPay(c *gin.Context) {
 		paymentError(c, common.NewMessage("Failed to create order"))
 		return
 	}
-	logger.LogInfo(c.Request.Context(), common.LogText("BEpusdt top-up order created user_id=%d trade_no=%s trade_type=%s trade_id=%s payable=%.2f usdt=%s", id, tradeNo, channel.TradeType, transaction.TradeId, payableAmount, transaction.ActualAmount))
+	logger.LogInfo(c.Request.Context(), common.LogText("BEpusdt top-up order created user_id=%d trade_no=%s trade_type=%s trade_id=%s payable=%.2f fee=%.2f credited_quota=%d usdt=%s", id, tradeNo, channel.TradeType, transaction.TradeId, charge.PayMoney, charge.FeeAmount, charge.CreditedQuota, transaction.ActualAmount))
 	c.JSON(http.StatusOK, gin.H{"message": "success", "data": gin.H{
 		"trade_no":           tradeNo,
 		"bepusdt_trade_id":   transaction.TradeId,
 		"wallet_address":     transaction.Token,
 		"actual_usdt_amount": transaction.ActualAmount,
-		"payable_cny":        payableAmount,
-		"base_cny":           baseAmount,
-		"fee_cny":            feeAmount,
+		"payable_cny":        charge.PayMoney,
+		"fee_cny":            charge.FeeAmount,
+		"credit_cny":         decimal.NewFromFloat(charge.PayMoney).Sub(decimal.NewFromFloat(charge.FeeAmount)).InexactFloat64(),
 		"chain_name":         bepusdtChainName(channel.TradeType),
 		"trade_type":         channel.TradeType,
 		"expiration_time":    expirationSeconds,

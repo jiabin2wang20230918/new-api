@@ -47,8 +47,11 @@ interface PaymentConfirmDialogProps {
   processing: boolean
   discountRate?: number
   usdExchangeRate?: number
-  /** Channel fee shown as top-up amount + fee = amount paid (CNY) */
-  feeBreakdown?: { base: number; fee: number; payable: number }
+  /**
+   * Channel fee breakdown in CNY: the amount paid, the fee deducted from it
+   * and the amount credited. rate is the fee rule, such as "2%".
+   */
+  feeBreakdown?: { pay: number; fee: number; credit: number; rate?: string }
 }
 
 export function PaymentConfirmDialog({
@@ -104,6 +107,8 @@ export function PaymentConfirmDialog({
             ) : (
               <div className='flex items-baseline gap-2'>
                 <span className='text-2xl font-semibold'>
+                  {/* Channel payments are always CNY */}
+                  {feeBreakdown ? '¥' : ''}
                   {formatCurrency(paymentAmount)}
                 </span>
                 {hasDiscount && (
@@ -122,19 +127,21 @@ export function PaymentConfirmDialog({
             >
               <div className='flex items-center justify-between'>
                 <span className='text-muted-foreground'>
-                  {t('Recharge amount')}
+                  {t('Amount paid')}
                 </span>
-                <span>¥{formatCurrency(feeBreakdown.base)}</span>
+                <span>¥{formatCurrency(feeBreakdown.pay)}</span>
               </div>
               <div className='flex items-center justify-between'>
                 <span className='text-muted-foreground'>
-                  {t('Payment fee')}
+                  {feeBreakdown.rate
+                    ? t('Payment fee ({{rate}})', { rate: feeBreakdown.rate })
+                    : t('Payment fee')}
                 </span>
-                <span>+ ¥{formatCurrency(feeBreakdown.fee)}</span>
+                <span>− ¥{formatCurrency(feeBreakdown.fee)}</span>
               </div>
               <div className='flex items-center justify-between border-t pt-1.5 font-semibold'>
-                <span>{t('Amount paid')}</span>
-                <span>¥{formatCurrency(feeBreakdown.payable)}</span>
+                <span>{t('Credited amount')}</span>
+                <span>¥{formatCurrency(feeBreakdown.credit)}</span>
               </div>
             </div>
           )}

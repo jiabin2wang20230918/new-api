@@ -138,6 +138,11 @@ export interface TopupInfo {
   /** Preset amount options, already limited to the Epay single-order limit */
   amount_options: number[]
   /**
+   * 'CNY' when top-up amounts (presets, custom amount, min/max and payment
+   * requests) are the CNY the user pays; empty when they are quota units
+   */
+  topup_amount_unit?: string
+  /**
    * Largest custom topup amount for Epay, in topup units; 0 or absent when
    * Epay is off
    */
@@ -201,9 +206,12 @@ export interface BepusdtCheckout {
   bepusdt_trade_id: string
   wallet_address: string
   actual_usdt_amount: string
+  /** CNY the user pays */
   payable_cny: number
-  base_cny: number
+  /** Channel fee deducted from the credit */
   fee_cny: number
+  /** CNY credited to the wallet */
+  credit_cny: number
   chain_name: string
   trade_type: string
   expiration_time: number
@@ -331,6 +339,10 @@ export interface TopupRecord {
   amount: number
   /** Payment amount (actual money paid) */
   money: number
+  /** Quota the order credits; 0 or absent for orders that credit amount */
+  credited_quota?: number
+  /** Channel fee deducted from the credit, CNY */
+  fee_amount?: number
   /** Trade/order number */
   trade_no: string
   /** Payment method type */

@@ -66,11 +66,9 @@ func RechargeBepusdt(tradeNo string, externalTradeId string, paidAmount decimal.
 			return ErrPaymentAmountMismatch
 		}
 		var quotaErr error
-		quotaToAdd, quotaErr = common.WalletQuotaFromDecimalStrict(
-			decimal.NewFromInt(topUp.Amount).Mul(decimal.NewFromFloat(common.QuotaPerUnit)),
-		)
-		if quotaErr != nil || quotaToAdd <= 0 {
-			return ErrInvalidTopUpQuota
+		quotaToAdd, quotaErr = topUp.creditQuota()
+		if quotaErr != nil {
+			return quotaErr
 		}
 		// The conditional update is a second guard next to the row lock, which
 		// SQLite does not take.

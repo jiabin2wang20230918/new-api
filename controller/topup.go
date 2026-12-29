@@ -28,13 +28,26 @@ import (
 func GetTopUpInfo(c *gin.Context) {
 	complianceConfirmed := operation_setting.IsPaymentComplianceConfirmed()
 
-	// Epay orders cannot exceed EpayMaxPayMoney: presets, methods and the
-	// client-side custom amount are limited to the user's largest amount.
+	// Epay orders cannot charge more than EpayMaxPayMoney. A channel fee is
+	// deducted from the credit, so presets, methods and the client-side
+	// custom amount are limited by the money paid alone.
 	group, _ := model.GetUserGroup(c.GetInt("id"), true)
 	epayEnabled := isEpayTopUpEnabled() || len(enabledEpayChannels()) > 0
+	amountInCNY := topUpAmountInCNY()
 	var epayMaxTopUp int64
 	var epayMaxPayMoney float64
 	amountOptions := operation_setting.GetPaymentSetting().AmountOptions
+	discount := operation_setting.GetPaymentSetting().AmountDiscount
+	minTopUp := int64(operation_setting.MinTopUp)
+	topUpAmountUnit := ""
+	if amountInCNY {
+		// Stored presets and discounts are keyed by currency units, which
+		// do not apply to CNY amounts.
+		topUpAmountUnit = operation_setting.QuotaDisplayTypeCNY
+		minTopUp = getMinTopup()
+		amountOptions = slices.DeleteFunc(slices.Clone(cnyTopUpAmountOptions), func(option int) bool { return int64(option) < minTopUp })
+		discount = map[int]float64{}
+	}
 	if epayEnabled {
 		epayMaxTopUp = getEpayMaxTopUp(group)
 		epayMaxPayMoney = operation_setting.EpayMaxPayMoney
@@ -138,14 +151,15 @@ func GetTopUpInfo(c *gin.Context) {
 		}(),
 		"creem_products":          setting.CreemProducts,
 		"pay_methods":             payMethods,
-		"min_topup":               operation_setting.MinTopUp,
+		"min_topup":               minTopUp,
+		"topup_amount_unit":       topUpAmountUnit,
 		"stripe_min_topup":        setting.StripeMinTopUp,
 		"waffo_min_topup":         setting.WaffoMinTopUp,
 		"waffo_pancake_min_topup": setting.WaffoPancakeMinTopUp,
 		"amount_options":          amountOptions,
 		"epay_max_topup":          epayMaxTopUp,
 		"epay_max_pay_money":      epayMaxPayMoney,
-		"discount":                operation_setting.GetPaymentSetting().AmountDiscount,
+		"discount":                discount,
 		"topup_link":              common.TopUpLink,
 	}
 	common.ApiSuccess(c, data)
@@ -239,10 +253,116 @@ func epayPayMoneyLimitError() error {
 	return common.NewMessage("A single payment cannot exceed ¥{{max}}", map[string]any{"max": operation_setting.EpayMaxPayMoney})
 }
 
+// cnyTopUpAmountOptions are the wallet presets, in CNY paid, when top-up
+// amounts are CNY. The largest is the Epay single-order limit: the channel
+// fee is deducted from the credit, so a 2000 CNY payment is allowed.
+var cnyTopUpAmountOptions = []int{100, 200, 300, 500, 1000, 2000}
+
+// topUpAmountInCNY reports whether wallet top-up amounts (presets, the
+// custom amount and the amount field of Epay, BEpusdt and /api/user/amount
+// requests) are the CNY the user pays. That is the case when quotas are
+// displayed in CNY, unless a gateway whose requests are in quota units
+// (Stripe, Waffo, Waffo Pancake) shares the amount field.
+func topUpAmountInCNY() bool {
+	return operation_setting.GetQuotaDisplayType() == operation_setting.QuotaDisplayTypeCNY &&
+		!isStripeTopUpEnabled() && !isWaffoTopUpEnabled() && !isWaffoPancakeTopUpEnabled()
+}
+
+// topUpPayMoney is the CNY a top-up request pays: the amount itself when
+// amounts are CNY, otherwise the amount priced by getPayMoney.
+func topUpPayMoney(amount int64, group string) float64 {
+	if topUpAmountInCNY() {
+		return float64(amount)
+	}
+	return getPayMoney(amount, group)
+}
+
+// topUpCreditedQuota is the quota credited for creditMoney CNY out of a
+// payMoney CNY payment, kept exact in decimals; validateCreditedQuota rounds
+// it to a whole quota unit. With CNY amounts the credit is converted at
+// Price × top-up group ratio CNY per currency unit. Otherwise the amount's
+// quota is reduced by the share of the payment the fee took.
+func topUpCreditedQuota(amount int64, group string, payMoney, creditMoney float64) decimal.Decimal {
+	credit := decimal.NewFromFloat(creditMoney)
+	if topUpAmountInCNY() {
+		topupGroupRatio := common.GetTopupGroupRatio(group)
+		if topupGroupRatio == 0 {
+			topupGroupRatio = 1
+		}
+		unitMoney := decimal.NewFromFloat(operation_setting.Price).Mul(decimal.NewFromFloat(topupGroupRatio))
+		if !unitMoney.IsPositive() {
+			return decimal.Zero
+		}
+		return credit.Div(unitMoney).Mul(decimal.NewFromFloat(common.QuotaPerUnit))
+	}
+	pay := decimal.NewFromFloat(payMoney)
+	if !pay.IsPositive() {
+		return decimal.Zero
+	}
+	return topUpQuotaDecimal(amount).Mul(credit).Div(pay)
+}
+
+// topUpCharge is what a top-up order sends to the gateway and credits.
+type topUpCharge struct {
+	PayMoney      float64
+	FeeAmount     float64
+	CreditedQuota int
+}
+
+// quoteTopUpCharge prices a top-up request. limits are the payment channel's,
+// nil for the legacy Epay gateway, which charges no fee. The user pays
+// PayMoney; a customer-borne fee is deducted from what is credited.
+func quoteTopUpCharge(userId int, amount int64, group string, limits *operation_setting.PaymentChannelLimits) (topUpCharge, error) {
+	payMoney := round2(topUpPayMoney(amount, group))
+	if payMoney < 0.01 {
+		return topUpCharge{}, common.NewMessage("Payment amount is too low")
+	}
+	feeAmount, creditMoney := 0.0, payMoney
+	if limits != nil {
+		if !limits.AmountInRange(payMoney) {
+			return topUpCharge{}, common.NewMessage("The top-up amount is outside the range supported by this payment channel")
+		}
+		feeAmount, creditMoney = limits.Fee(payMoney)
+		if creditMoney <= 0 {
+			return topUpCharge{}, common.NewMessage("Payment amount is too low")
+		}
+	}
+	quota, err := validateCreditedQuota(topUpCreditedQuota(amount, group, payMoney, creditMoney))
+	if err == nil {
+		err = model.ValidateTopUpQuotaCapacity(userId, quota)
+	}
+	if err != nil {
+		return topUpCharge{}, err
+	}
+	return topUpCharge{PayMoney: payMoney, FeeAmount: feeAmount, CreditedQuota: quota}, nil
+}
+
+// newChargedTopUp builds a pending Epay or BEpusdt order for a charge.
+// Amount is the credited quota in whole currency units, for order lists; the
+// wallet is credited CreditedQuota.
+func newChargedTopUp(userId int, tradeNo string, charge topUpCharge) *model.TopUp {
+	return &model.TopUp{
+		UserId:        userId,
+		Amount:        decimal.NewFromInt(int64(charge.CreditedQuota)).Div(decimal.NewFromFloat(common.QuotaPerUnit)).Round(0).IntPart(),
+		Money:         charge.PayMoney,
+		TradeNo:       tradeNo,
+		CreateTime:    time.Now().Unix(),
+		Status:        common.TopUpStatusPending,
+		FeeAmount:     charge.FeeAmount,
+		PayableAmount: charge.PayMoney,
+		CreditedQuota: int64(charge.CreditedQuota),
+	}
+}
+
 // getEpayMaxTopUp returns the largest top-up amount, in request units, whose
-// undiscounted payment for the group stays within the Epay order limit, or 0
-// when no positive amount fits. RequestEpay still checks the actual money.
+// undiscounted money for the group, rounded to cents, stays within the Epay
+// order limit, or 0 when no positive amount fits. The channel fee is deducted
+// from the credit, so it does not lower the limit. RequestEpay still checks
+// the actual money.
 func getEpayMaxTopUp(group string) int64 {
+	if topUpAmountInCNY() {
+		return int64(operation_setting.EpayMaxPayMoney)
+	}
 	topupGroupRatio := common.GetTopupGroupRatio(group)
 	if topupGroupRatio == 0 {
 		topupGroupRatio = 1
@@ -254,7 +374,7 @@ func getEpayMaxTopUp(group string) int64 {
 	if !unitMoney.IsPositive() {
 		return 0
 	}
-	// Money is sent in cents, so anything below limit + 0.005 rounds into it.
+	// Money is rounded to cents, so anything below limit + 0.005 rounds into it.
 	ceiling := decimal.NewFromFloat(operation_setting.EpayMaxPayMoney).Add(decimal.New(5, -3))
 	maxAmount := ceiling.Div(unitMoney).Floor()
 	if !maxAmount.Mul(unitMoney).LessThan(ceiling) {
@@ -263,14 +383,14 @@ func getEpayMaxTopUp(group string) int64 {
 	return max(maxAmount.IntPart(), 0)
 }
 
-// limitEpayAmountOptions replaces each preset whose payment would exceed the
+// limitEpayAmountOptions replaces each preset whose money would exceed the
 // Epay order limit with maxTopUp, keeping the order and dropping duplicates,
 // so presets stored before the limit existed still obey it.
 func limitEpayAmountOptions(options []int, maxTopUp int64, group string) []int {
 	limited := make([]int, 0, len(options))
 	for _, option := range options {
-		if !epayPayMoneyAllowed(getPayMoney(int64(option), group)) {
-			if maxTopUp <= 0 || !epayPayMoneyAllowed(getPayMoney(maxTopUp, group)) {
+		if !epayPayMoneyAllowed(topUpPayMoney(int64(option), group)) {
+			if maxTopUp <= 0 || !epayPayMoneyAllowed(topUpPayMoney(maxTopUp, group)) {
 				continue
 			}
 			option = int(maxTopUp)
@@ -282,8 +402,13 @@ func limitEpayAmountOptions(options []int, maxTopUp int64, group string) []int {
 	return limited
 }
 
+// getMinTopup is the smallest top-up amount in request units. With CNY
+// amounts it is the CNY price of MinTopUp currency units, rounded up.
 func getMinTopup() int64 {
 	minTopup := operation_setting.MinTopUp
+	if topUpAmountInCNY() {
+		return decimal.NewFromInt(int64(minTopup)).Mul(decimal.NewFromFloat(operation_setting.Price)).Ceil().IntPart()
+	}
 	if operation_setting.GetQuotaDisplayType() == operation_setting.QuotaDisplayTypeTokens {
 		dMinTopup := decimal.NewFromInt(int64(minTopup))
 		dQuotaPerUnit := decimal.NewFromFloat(common.QuotaPerUnit)
@@ -296,24 +421,18 @@ func getMinTopup() int64 {
 	return int64(minTopup)
 }
 
-func getTopUpQuota(amount int64) (int, error) {
+// topUpQuotaDecimal is the quota a top-up amount in quota request units buys.
+func topUpQuotaDecimal(amount int64) decimal.Decimal {
 	quota := decimal.NewFromInt(amount)
+	quotaPerUnit := decimal.NewFromFloat(common.QuotaPerUnit)
 	if operation_setting.GetQuotaDisplayType() == operation_setting.QuotaDisplayTypeTokens {
-		quotaPerUnit := decimal.NewFromFloat(common.QuotaPerUnit)
-		quota = decimal.NewFromInt(quota.Div(quotaPerUnit).IntPart()).Mul(quotaPerUnit)
-	} else {
-		quota = quota.Mul(decimal.NewFromFloat(common.QuotaPerUnit))
+		return decimal.NewFromInt(quota.Div(quotaPerUnit).IntPart()).Mul(quotaPerUnit)
 	}
-	return common.WalletQuotaFromDecimalStrict(quota)
+	return quota.Mul(quotaPerUnit)
 }
 
-// topUpStoredAmount converts a requested amount into TopUp.Amount, which is
-// kept in currency units: a token-display request is divided back.
-func topUpStoredAmount(amount int64) int64 {
-	if operation_setting.GetQuotaDisplayType() == operation_setting.QuotaDisplayTypeTokens {
-		return decimal.NewFromInt(amount).Div(decimal.NewFromFloat(common.QuotaPerUnit)).IntPart()
-	}
-	return amount
+func getTopUpQuota(amount int64) (int, error) {
+	return common.WalletQuotaFromDecimalStrict(topUpQuotaDecimal(amount))
 }
 
 func getMaxTopUpAmount() int64 {
@@ -405,7 +524,9 @@ func RequestEpay(c *gin.Context) {
 		return
 	}
 	id := c.GetInt("id")
-	if rejectInvalidTopUpQuota(c, id, req.Amount) {
+	// With CNY amounts the credited quota is only known after the fee, so
+	// quoteTopUpCharge alone validates it.
+	if !topUpAmountInCNY() && rejectInvalidTopUpQuota(c, id, req.Amount) {
 		return
 	}
 
@@ -414,32 +535,21 @@ func RequestEpay(c *gin.Context) {
 		paymentError(c, common.NewMessage("Failed to get the user group"))
 		return
 	}
-	payMoney := getPayMoney(req.Amount, group)
-	if payMoney < 0.01 {
-		paymentError(c, common.NewMessage("Payment amount is too low"))
-		return
-	}
 
-	// Legacy orders pay payMoney through the single gateway. Channel orders
-	// pay the base amount plus any customer surcharge through the channel's
-	// own merchant; the credited quota follows the base amount either way.
+	// Legacy orders pay through the single gateway without a fee. Channel
+	// orders pay through the channel's own merchant, and a customer-borne
+	// fee is deducted from the credit. Either way the user pays the quoted
+	// money and that is what the Epay order limit applies to.
 	var client *epay.Client
+	var channelLimits *operation_setting.PaymentChannelLimits
 	paymentMethod := req.PaymentMethod
-	chargedMoney := payMoney
-	var feeAmount, payableAmount float64
 	if req.ChannelId != "" {
 		channel, ok := operation_setting.FindEpayChannel(req.ChannelId)
 		if !isPaymentComplianceConfirmed() || !ok || !channel.Enabled {
 			paymentError(c, common.NewMessage("Payment channel is unavailable"))
 			return
 		}
-		payMoney = round2(payMoney)
-		if !channel.AmountInRange(payMoney) {
-			paymentError(c, common.NewMessage("The top-up amount is outside the range supported by this payment channel"))
-			return
-		}
-		feeAmount, payableAmount = channel.Fee(payMoney)
-		chargedMoney = payableAmount
+		channelLimits = &channel.PaymentChannelLimits
 		paymentMethod = channel.ChannelType
 		client = newEpayChannelClient(channel)
 	} else {
@@ -450,7 +560,12 @@ func RequestEpay(c *gin.Context) {
 		client = GetEpayClient()
 	}
 
-	if !epayPayMoneyAllowed(chargedMoney) {
+	charge, err := quoteTopUpCharge(id, req.Amount, group, channelLimits)
+	if err != nil {
+		paymentError(c, err)
+		return
+	}
+	if !epayPayMoneyAllowed(charge.PayMoney) {
 		paymentError(c, epayPayMoneyLimitError())
 		return
 	}
@@ -468,7 +583,7 @@ func RequestEpay(c *gin.Context) {
 		Type:           paymentMethod,
 		ServiceTradeNo: tradeNo,
 		Name:           fmt.Sprintf("TUC%d", req.Amount),
-		Money:          strconv.FormatFloat(chargedMoney, 'f', 2, 64),
+		Money:          strconv.FormatFloat(charge.PayMoney, 'f', 2, 64),
 		Device:         epay.PC,
 		NotifyUrl:      notifyUrl,
 		ReturnUrl:      returnUrl,
@@ -478,26 +593,17 @@ func RequestEpay(c *gin.Context) {
 		paymentError(c, common.NewMessage("Failed to start payment"))
 		return
 	}
-	topUp := &model.TopUp{
-		UserId:          id,
-		Amount:          topUpStoredAmount(req.Amount),
-		Money:           payMoney,
-		TradeNo:         tradeNo,
-		PaymentMethod:   paymentMethod,
-		PaymentProvider: model.PaymentProviderEpay,
-		CreateTime:      time.Now().Unix(),
-		Status:          common.TopUpStatusPending,
-		ChannelId:       req.ChannelId,
-		FeeAmount:       feeAmount,
-		PayableAmount:   payableAmount,
-	}
+	topUp := newChargedTopUp(id, tradeNo, charge)
+	topUp.PaymentMethod = paymentMethod
+	topUp.PaymentProvider = model.PaymentProviderEpay
+	topUp.ChannelId = req.ChannelId
 	err = topUp.Insert()
 	if err != nil {
 		logger.LogError(c.Request.Context(), common.LogText("Epay failed to create top-up order user_id=%d trade_no=%s payment_method=%s amount=%d error=%q", id, tradeNo, paymentMethod, req.Amount, err.Error()))
 		paymentError(c, common.NewMessage("Failed to create order"))
 		return
 	}
-	logger.LogInfo(c.Request.Context(), common.LogText("Epay top-up order created user_id=%d trade_no=%s payment_method=%s channel_id=%s amount=%d money=%.2f uri=%q params=%q", id, tradeNo, paymentMethod, req.ChannelId, req.Amount, chargedMoney, uri, common.GetJsonString(params)))
+	logger.LogInfo(c.Request.Context(), common.LogText("Epay top-up order created user_id=%d trade_no=%s payment_method=%s channel_id=%s amount=%d money=%.2f fee=%.2f credited_quota=%d uri=%q params=%q", id, tradeNo, paymentMethod, req.ChannelId, req.Amount, charge.PayMoney, charge.FeeAmount, charge.CreditedQuota, uri, common.GetJsonString(params)))
 	c.JSON(http.StatusOK, gin.H{"message": "success", "data": params, "url": uri})
 }
 
@@ -662,7 +768,7 @@ func RequestAmount(c *gin.Context) {
 		return
 	}
 	id := c.GetInt("id")
-	if rejectInvalidTopUpQuota(c, id, req.Amount) {
+	if !topUpAmountInCNY() && rejectInvalidTopUpQuota(c, id, req.Amount) {
 		return
 	}
 	group, err := model.GetUserGroup(id, true)
@@ -670,7 +776,7 @@ func RequestAmount(c *gin.Context) {
 		paymentError(c, common.NewMessage("Failed to get the user group"))
 		return
 	}
-	payMoney := getPayMoney(req.Amount, group)
+	payMoney := topUpPayMoney(req.Amount, group)
 	if payMoney <= 0.01 {
 		paymentError(c, common.NewMessage("Payment amount is too low"))
 		return

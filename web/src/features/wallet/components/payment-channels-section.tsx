@@ -25,6 +25,7 @@ import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 
 import {
+  formatChannelFeeRate,
   formatCurrency,
   getPaymentChannelBadge,
   getPaymentIcon,
@@ -34,8 +35,8 @@ import type { PaymentChannel } from '../types'
 
 interface PaymentChannelsSectionProps {
   channels: PaymentChannel[]
-  /** Base CNY amount of the entered top-up */
-  baseAmount: number
+  /** CNY the entered top-up pays */
+  payAmount: number
   paymentLoading: string | null
   onSelect: (channel: PaymentChannel) => void
 }
@@ -47,8 +48,8 @@ export function channelLoadingKey(channel: PaymentChannel) {
 export function PaymentChannelsSection(props: PaymentChannelsSectionProps) {
   const { t } = useTranslation()
   const options = useMemo(
-    () => listPaymentChannelOptions(props.channels, props.baseAmount),
-    [props.channels, props.baseAmount]
+    () => listPaymentChannelOptions(props.channels, props.payAmount),
+    [props.channels, props.payAmount]
   )
 
   if (props.channels.length === 0) return null
@@ -117,9 +118,10 @@ export function PaymentChannelsSection(props: PaymentChannelsSectionProps) {
                   ) : (
                     quote.fee > 0 && (
                       <span className='text-muted-foreground max-w-full truncate text-[11px] leading-4 font-normal'>
-                        {t('Fee ¥{{fee}} · Pay ¥{{payable}}', {
+                        {t('Fee {{rate}} ¥{{fee}} · Credited ¥{{credit}}', {
+                          rate: formatChannelFeeRate(channel),
                           fee: formatCurrency(quote.fee),
-                          payable: formatCurrency(quote.payable),
+                          credit: formatCurrency(quote.credit),
                         })}
                       </span>
                     )

@@ -101,23 +101,25 @@ func performPaymentChannelRequest(handler gin.HandlerFunc, method, target string
 }
 
 func TestPaymentChannelFeeAndRange(t *testing.T) {
+	// The buyer pays the amount; a customer surcharge is deducted from the credit.
 	cases := []struct {
-		name        string
-		limits      operation_setting.PaymentChannelLimits
-		base        float64
-		wantFee     float64
-		wantPayable float64
+		name       string
+		limits     operation_setting.PaymentChannelLimits
+		pay        float64
+		wantFee    float64
+		wantCredit float64
 	}{
-		{"customer surcharge rounds to cents", operation_setting.PaymentChannelLimits{FeePolicy: operation_setting.FeePolicyCustomerSurcharge, FeeRate: 5.5, FixedFee: 0.3}, 103.5, 5.99, 109.49},
-		{"customer surcharge rounds half up", operation_setting.PaymentChannelLimits{FeePolicy: operation_setting.FeePolicyCustomerSurcharge, FeeRate: 3}, 0.5, 0.02, 0.52},
+		{"2% customer surcharge on 2000 credits 1960", operation_setting.PaymentChannelLimits{FeePolicy: operation_setting.FeePolicyCustomerSurcharge, FeeRate: 2}, 2000, 40, 1960},
+		{"customer surcharge rounds to cents", operation_setting.PaymentChannelLimits{FeePolicy: operation_setting.FeePolicyCustomerSurcharge, FeeRate: 5.5, FixedFee: 0.3}, 103.5, 5.99, 97.51},
+		{"customer surcharge rounds half up", operation_setting.PaymentChannelLimits{FeePolicy: operation_setting.FeePolicyCustomerSurcharge, FeeRate: 3}, 0.5, 0.02, 0.48},
 		{"merchant absorbs the fee", operation_setting.PaymentChannelLimits{FeePolicy: operation_setting.FeePolicyMerchantAbsorb, FeeRate: 3, FixedFee: 1}, 100, 0, 100},
 		{"empty policy behaves as merchant absorb", operation_setting.PaymentChannelLimits{FeeRate: 3}, 100, 0, 100},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			fee, payable := tc.limits.Fee(tc.base)
+			fee, credit := tc.limits.Fee(tc.pay)
 			assert.Equal(t, tc.wantFee, fee)
-			assert.Equal(t, tc.wantPayable, payable)
+			assert.Equal(t, tc.wantCredit, credit)
 		})
 	}
 
@@ -250,8 +252,8 @@ func TestEpayChannelOrderSignsAndSettlesWithItsOwnKey(t *testing.T) {
 	assert.True(t, strings.HasPrefix(response.Url, "https://pay-one.example.com/"), response.Url)
 	assert.Equal(t, "1001", response.Data["pid"])
 	assert.Equal(t, "wxpay", response.Data["type"])
-	// 100 + 3% + 0.50 surcharge
-	assert.Equal(t, "103.50", response.Data["money"])
+	// The buyer pays the amount; the 3% + 0.50 fee is deducted from the credit.
+	assert.Equal(t, "100.00", response.Data["money"])
 	signer, err := epay.NewClient(&epay.Config{PartnerID: "1001", Key: "key-one"}, "https://pay-one.example.com")
 	require.NoError(t, err)
 	verified, err := signer.Verify(response.Data)
@@ -262,17 +264,18 @@ func TestEpayChannelOrderSignsAndSettlesWithItsOwnKey(t *testing.T) {
 	order := model.GetTopUpByTradeNo(tradeNo)
 	require.NotNil(t, order)
 	assert.Equal(t, "wx-1", order.ChannelId)
-	assert.Equal(t, int64(100), order.Amount)
+	assert.Equal(t, int64(97), order.Amount, "96.5 credited units, rounded for order lists")
 	assert.Equal(t, 100.0, order.Money)
 	assert.Equal(t, 3.5, order.FeeAmount)
-	assert.Equal(t, 103.5, order.PayableAmount)
+	assert.Equal(t, 100.0, order.PayableAmount)
+	assert.Equal(t, int64(96.5*500000), order.CreditedQuota)
 
-	assert.Equal(t, "fail", sendEpayCallback(signedEpayCallback(t, "key-two", "1001", tradeNo, "103.50")), "another channel's key must not verify")
-	assert.Equal(t, "fail", sendEpayCallback(signedEpayCallback(t, "key-one", "1001", tradeNo, "100.00")), "the base amount is not the payable amount")
+	assert.Equal(t, "fail", sendEpayCallback(signedEpayCallback(t, "key-two", "1001", tradeNo, "100.00")), "another channel's key must not verify")
+	assert.Equal(t, "fail", sendEpayCallback(signedEpayCallback(t, "key-one", "1001", tradeNo, "103.50")), "the fee is not added to the payment")
 	assert.Zero(t, paymentChannelTestUserQuota(t, userId))
 
-	// Duplicate concurrent callbacks credit the base amount exactly once.
-	paidCallback := signedEpayCallback(t, "key-one", "1001", tradeNo, "103.50")
+	// Duplicate concurrent callbacks credit the amount after the fee exactly once.
+	paidCallback := signedEpayCallback(t, "key-one", "1001", tradeNo, "100.00")
 	var wg sync.WaitGroup
 	results := make([]string, 4)
 	for i := range results {
@@ -282,10 +285,11 @@ func TestEpayChannelOrderSignsAndSettlesWithItsOwnKey(t *testing.T) {
 	}
 	wg.Wait()
 	assert.Equal(t, []string{"success", "success", "success", "success"}, results)
-	assert.Equal(t, 100*500000, paymentChannelTestUserQuota(t, userId))
+	assert.Equal(t, int(96.5*500000), paymentChannelTestUserQuota(t, userId))
 	assert.Equal(t, common.TopUpStatusSuccess, model.GetTopUpByTradeNo(tradeNo).Status)
 }
 
+// An order created before credited_quota existed credits Amount × QuotaPerUnit.
 func TestEpayLegacyOrderStillSettlesWithLegacyKey(t *testing.T) {
 	userId := setupPaymentChannelTest(t)
 	configureEpayChannelsForTest(t)
@@ -414,15 +418,15 @@ func TestBepusdtOrderAndNotifications(t *testing.T) {
 			WalletAddress    string  `json:"wallet_address"`
 			ActualUsdtAmount string  `json:"actual_usdt_amount"`
 			PayableCny       float64 `json:"payable_cny"`
-			BaseCny          float64 `json:"base_cny"`
+			CreditCny        float64 `json:"credit_cny"`
 			FeeCny           float64 `json:"fee_cny"`
 			ExpireAt         int64   `json:"expire_at"`
 		} `json:"data"`
 	}
 	require.NoError(t, common.Unmarshal(recorder.Body.Bytes(), &created), recorder.Body.String())
 	require.Equal(t, "success", created.Message, recorder.Body.String())
-	assert.Equal(t, 101.0, created.Data.PayableCny)
-	assert.Equal(t, 100.0, created.Data.BaseCny)
+	assert.Equal(t, 100.0, created.Data.PayableCny)
+	assert.Equal(t, 99.0, created.Data.CreditCny)
 	assert.Equal(t, 1.0, created.Data.FeeCny)
 	assert.Equal(t, "14.25", created.Data.ActualUsdtAmount)
 	assert.Equal(t, "TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t", created.Data.WalletAddress)
@@ -454,20 +458,20 @@ func TestBepusdtOrderAndNotifications(t *testing.T) {
 		}
 	}
 
-	code, body := notify(signedBepusdtNotification(t, "wrong-token", notification(service.BepusdtStatusPaid, 101)))
+	code, body := notify(signedBepusdtNotification(t, "wrong-token", notification(service.BepusdtStatusPaid, 100)))
 	assert.Equal(t, http.StatusForbidden, code)
 	assert.Equal(t, "fail", body)
 
-	code, body = notify(signedBepusdtNotification(t, token, notification(service.BepusdtStatusWaiting, 101)))
+	code, body = notify(signedBepusdtNotification(t, token, notification(service.BepusdtStatusWaiting, 100)))
 	assert.Equal(t, http.StatusOK, code)
 	assert.Equal(t, "ok", body)
 	assert.Equal(t, common.TopUpStatusPending, model.GetTopUpByTradeNo(tradeNo).Status)
 
-	code, _ = notify(signedBepusdtNotification(t, token, notification(service.BepusdtStatusPaid, 100)))
-	assert.Equal(t, http.StatusBadRequest, code, "paying the base amount instead of the payable amount must not credit")
+	code, _ = notify(signedBepusdtNotification(t, token, notification(service.BepusdtStatusPaid, 101)))
+	assert.Equal(t, http.StatusBadRequest, code, "the fee is not added to the payment")
 	assert.Zero(t, paymentChannelTestUserQuota(t, userId))
 
-	paid := signedBepusdtNotification(t, token, notification(service.BepusdtStatusPaid, 101))
+	paid := signedBepusdtNotification(t, token, notification(service.BepusdtStatusPaid, 100))
 	var wg sync.WaitGroup
 	for range 3 {
 		wg.Go(func() {
@@ -477,11 +481,11 @@ func TestBepusdtOrderAndNotifications(t *testing.T) {
 		})
 	}
 	wg.Wait()
-	assert.Equal(t, 100*500000, paymentChannelTestUserQuota(t, userId))
+	assert.Equal(t, 99*500000, paymentChannelTestUserQuota(t, userId), "the 1% fee is deducted from the credit")
 	assert.Equal(t, common.TopUpStatusSuccess, model.GetTopUpByTradeNo(tradeNo).Status)
 
 	// An expiry notification never undoes a completed order.
-	code, body = notify(signedBepusdtNotification(t, token, notification(service.BepusdtStatusExpired, 101)))
+	code, body = notify(signedBepusdtNotification(t, token, notification(service.BepusdtStatusExpired, 100)))
 	assert.Equal(t, http.StatusOK, code)
 	assert.Equal(t, "ok", body)
 	assert.Equal(t, common.TopUpStatusSuccess, model.GetTopUpByTradeNo(tradeNo).Status)
@@ -511,8 +515,8 @@ func TestBepusdtPaidAmountAcceptsNumberOrString(t *testing.T) {
 }
 
 // TestEpaySingleOrderLimit covers the 2000 CNY cap on one Epay order: the
-// money sent to the gateway, after price, discount and channel fee, may equal
-// but not exceed it, and the top-up page only offers amounts within it.
+// money sent to the gateway may equal but not exceed it. A channel fee is
+// deducted from the credit, so it never pushes the payment over the cap.
 func TestEpaySingleOrderLimit(t *testing.T) {
 	userId := setupPaymentChannelTest(t)
 	paymentSetting := operation_setting.GetPaymentSetting()
@@ -525,10 +529,9 @@ func TestEpaySingleOrderLimit(t *testing.T) {
 	operation_setting.PayAddress, operation_setting.EpayId, operation_setting.EpayKey = "https://legacy.example.com", "9009", "legacy-key"
 	operation_setting.PayMethods = []map[string]string{{"type": "alipay", "name": "Alipay", "min_topup": "20"}}
 	paymentSetting.EpaySignType = operation_setting.EpaySignTypeMD5
-	operation_setting.GetGeneralSetting().QuotaDisplayType = operation_setting.QuotaDisplayTypeCNY
 
 	// payMoney returns the money of a created order, or the error key.
-	payMoney := func(t *testing.T, body string) (money string, errorKey string) {
+	payMoney := func(t *testing.T, body string) (money string, tradeNo string, errorKey string) {
 		t.Helper()
 		recorder := performPaymentChannelRequest(RequestEpay, http.MethodPost, "/api/user/pay", body, userId)
 		var response struct {
@@ -538,120 +541,210 @@ func TestEpaySingleOrderLimit(t *testing.T) {
 		}
 		require.NoError(t, common.Unmarshal(recorder.Body.Bytes(), &response), recorder.Body.String())
 		if response.Message != "success" {
-			return "", response.MessageKey
+			return "", "", response.MessageKey
 		}
 		params, ok := response.Data.(map[string]any)
 		require.True(t, ok, recorder.Body.String())
-		return fmt.Sprint(params["money"]), ""
+		return fmt.Sprint(params["money"]), fmt.Sprint(params["out_trade_no"]), ""
 	}
-	const limitErrorKey = "A single payment cannot exceed ¥{{max}}"
-
-	t.Run("legacy Epay order money", func(t *testing.T) {
-		cases := []struct {
-			name      string
-			price     float64
-			discounts map[int]float64
-			amount    int
-			wantMoney string
-		}{
-			{"below the limit", 7.3, nil, 273, "1992.90"},
-			{"just above the limit", 7.3, nil, 274, ""},
-			{"preset that used to show 3650", 7.3, nil, 500, ""},
-			{"exactly the limit", 8, nil, 250, "2000.00"},
-			{"one unit above an exact limit", 8, nil, 251, ""},
-			{"discount brings the money within the limit", 7.3, map[int]float64{300: 0.5}, 300, "1095.00"},
+	type topUpInfo struct {
+		AmountOptions   []int               `json:"amount_options"`
+		MinTopUp        int64               `json:"min_topup"`
+		TopUpAmountUnit string              `json:"topup_amount_unit"`
+		Discount        map[string]float64  `json:"discount"`
+		EpayMaxTopUp    int64               `json:"epay_max_topup"`
+		EpayMaxPayMoney float64             `json:"epay_max_pay_money"`
+		PayMethods      []map[string]string `json:"pay_methods"`
+		PaymentChannels []struct {
+			Id        string  `json:"id"`
+			MaxAmount float64 `json:"max_amount"`
+			FeePolicy string  `json:"fee_policy"`
+			FeeRate   float64 `json:"fee_rate"`
+		} `json:"payment_channels"`
+	}
+	getInfo := func(t *testing.T) topUpInfo {
+		t.Helper()
+		recorder := performPaymentChannelRequest(GetTopUpInfo, http.MethodGet, "/api/user/topup/info", "", userId)
+		var response struct {
+			Data topUpInfo `json:"data"`
 		}
-		for _, tc := range cases {
-			t.Run(tc.name, func(t *testing.T) {
-				operation_setting.Price = tc.price
-				paymentSetting.AmountDiscount = tc.discounts
-				money, errorKey := payMoney(t, fmt.Sprintf(`{"amount":%d,"payment_method":"alipay"}`, tc.amount))
-				if tc.wantMoney == "" {
-					assert.Equal(t, limitErrorKey, errorKey)
-					return
-				}
-				assert.Equal(t, tc.wantMoney, money, errorKey)
-			})
-		}
-	})
-
-	operation_setting.Price = 7.3
-	paymentSetting.AmountDiscount = map[int]float64{300: 0.5}
-	t.Run("top-up info replaces presets above the limit at runtime", func(t *testing.T) {
-		cases := []struct {
-			name        string
-			options     []int
-			wantOptions []int
-		}{
-			{"default presets", []int{10, 20, 50, 100, 200, 500}, []int{10, 20, 50, 100, 200, 273}},
-			{"several stored presets above the limit collapse into one", []int{500, 1000, 100}, []int{273, 100}},
-			{"a discounted preset within the limit stays", []int{300}, []int{300}},
-		}
-		for _, tc := range cases {
-			t.Run(tc.name, func(t *testing.T) {
-				paymentSetting.AmountOptions = tc.options
-				recorder := performPaymentChannelRequest(GetTopUpInfo, http.MethodGet, "/api/user/topup/info", "", userId)
-				var response struct {
-					Data struct {
-						AmountOptions   []int               `json:"amount_options"`
-						EpayMaxTopUp    int64               `json:"epay_max_topup"`
-						EpayMaxPayMoney float64             `json:"epay_max_pay_money"`
-						PayMethods      []map[string]string `json:"pay_methods"`
-					} `json:"data"`
-				}
-				require.NoError(t, common.Unmarshal(recorder.Body.Bytes(), &response), recorder.Body.String())
-				assert.Equal(t, tc.wantOptions, response.Data.AmountOptions)
-				assert.Equal(t, int64(273), response.Data.EpayMaxTopUp)
-				assert.Equal(t, 2000.0, response.Data.EpayMaxPayMoney)
-				require.Len(t, response.Data.PayMethods, 1)
-				assert.Equal(t, "273", response.Data.PayMethods[0]["max_topup"])
-			})
-		}
-		assert.NotContains(t, operation_setting.PayMethods[0], "max_topup", "the global pay methods must stay untouched")
-	})
-
-	t.Run("multi-channel Epay payable amount", func(t *testing.T) {
-		operation_setting.Price = 1
-		paymentSetting.AmountDiscount = nil
-		channels := []operation_setting.EpayChannel{
-			{Id: "ali-absorb", Name: "Alipay", ChannelType: "alipay", Enabled: true, PayAddress: "https://pay-two.example.com", EpayId: "2002", EpayKey: "key-two",
-				PaymentChannelLimits: operation_setting.PaymentChannelLimits{FeePolicy: operation_setting.FeePolicyMerchantAbsorb}},
-			{Id: "wx-fee", Name: "WeChat", ChannelType: "wxpay", Enabled: true, PayAddress: "https://pay-one.example.com", EpayId: "1001", EpayKey: "key-one",
-				PaymentChannelLimits: operation_setting.PaymentChannelLimits{FeePolicy: operation_setting.FeePolicyCustomerSurcharge, FeeRate: 3, FixedFee: 0.5}},
-			{Id: "wx-small", Name: "WeChat small", ChannelType: "wxpay", Enabled: true, PayAddress: "https://pay-one.example.com", EpayId: "1001", EpayKey: "key-one",
-				PaymentChannelLimits: operation_setting.PaymentChannelLimits{MaxAmount: 500}},
-		}
+		require.NoError(t, common.Unmarshal(recorder.Body.Bytes(), &response), recorder.Body.String())
+		return response.Data
+	}
+	setChannels := func(t *testing.T, channels ...operation_setting.EpayChannel) {
+		t.Helper()
 		value, err := common.Marshal(channels)
 		require.NoError(t, err)
 		require.NoError(t, operation_setting.UpdateEpayChannelsByJSON(string(value)))
+	}
+	const limitErrorKey = "A single payment cannot exceed ¥{{max}}"
+	// The production channel: Alipay with a 2% customer surcharge.
+	alipay := operation_setting.EpayChannel{Id: "ali-fee", Name: "Alipay", ChannelType: "alipay", Enabled: true,
+		PayAddress: "https://pay-two.example.com", EpayId: "2002", EpayKey: "key-two",
+		PaymentChannelLimits: operation_setting.PaymentChannelLimits{MinAmount: 20, MaxAmount: 2000,
+			FeePolicy: operation_setting.FeePolicyCustomerSurcharge, FeeRate: 2}}
+	absorb := operation_setting.EpayChannel{Id: "wx-absorb", Name: "WeChat", ChannelType: "wxpay", Enabled: true,
+		PayAddress: "https://pay-one.example.com", EpayId: "1001", EpayKey: "key-one",
+		PaymentChannelLimits: operation_setting.PaymentChannelLimits{FeePolicy: operation_setting.FeePolicyMerchantAbsorb, FeeRate: 5}}
+	surcharge := absorb
+	surcharge.Id, surcharge.PaymentChannelLimits = "wx-fee", operation_setting.PaymentChannelLimits{FeePolicy: operation_setting.FeePolicyCustomerSurcharge, FeeRate: 3, FixedFee: 0.5}
 
-		maxAmounts := map[string]float64{}
-		for _, channel := range listPublicPaymentChannels() {
-			maxAmounts[channel.Id] = channel.MaxAmount
-		}
-		// (2000 - 0.50) / 1.03 = 1941.26..., whose payable is 1941.26 + 58.74.
-		assert.Equal(t, map[string]float64{"ali-absorb": 2000, "wx-fee": 1941.26, "wx-small": 500}, maxAmounts)
+	t.Run("CNY display: amounts are the CNY paid", func(t *testing.T) {
+		operation_setting.GetGeneralSetting().QuotaDisplayType = operation_setting.QuotaDisplayTypeCNY
+		operation_setting.Price = 7.3
+		paymentSetting.AmountOptions = []int{10, 20, 50, 100, 200, 500}
+		paymentSetting.AmountDiscount = map[int]float64{100: 0.5}
+		t.Cleanup(func() { require.NoError(t, operation_setting.UpdateEpayChannelsByJSON("")) })
 
-		cases := []struct {
-			name      string
-			body      string
-			wantMoney string
-		}{
-			{"exactly the limit", `{"amount":2000,"channel_id":"ali-absorb"}`, "2000.00"},
-			{"above the limit", `{"amount":2001,"channel_id":"ali-absorb"}`, ""},
-			{"fee keeps the payable within the limit", `{"amount":1941,"channel_id":"wx-fee"}`, "1999.73"},
-			{"fee pushes the payable above the limit", `{"amount":1942,"channel_id":"wx-fee"}`, ""},
-		}
-		for _, tc := range cases {
-			t.Run(tc.name, func(t *testing.T) {
-				money, errorKey := payMoney(t, tc.body)
+		t.Run("legacy gateway charges the amount itself without a fee", func(t *testing.T) {
+			for _, tc := range []struct {
+				amount    int
+				wantMoney string
+			}{{100, "100.00"}, {2000, "2000.00"}, {2001, ""}} {
+				money, tradeNo, errorKey := payMoney(t, fmt.Sprintf(`{"amount":%d,"payment_method":"alipay"}`, tc.amount))
 				if tc.wantMoney == "" {
-					assert.Equal(t, limitErrorKey, errorKey)
-					return
+					assert.Equal(t, limitErrorKey, errorKey, "amount %d", tc.amount)
+					continue
 				}
-				assert.Equal(t, tc.wantMoney, money, errorKey)
-			})
-		}
+				require.Equal(t, tc.wantMoney, money, "amount %d: %s", tc.amount, errorKey)
+				order := model.GetTopUpByTradeNo(tradeNo)
+				require.NotNil(t, order)
+				assert.Zero(t, order.FeeAmount)
+				// Stored discounts are keyed by currency units and do not apply.
+				wantQuota := decimal.NewFromInt(int64(tc.amount)).Div(decimal.NewFromFloat(7.3)).Mul(decimal.NewFromInt(500000)).Round(0).IntPart()
+				assert.Equal(t, wantQuota, order.CreditedQuota, "amount %d", tc.amount)
+			}
+		})
+
+		t.Run("top-up info offers round CNY presets up to 2000", func(t *testing.T) {
+			setChannels(t, alipay)
+			info := getInfo(t)
+			assert.Equal(t, []int{100, 200, 300, 500, 1000, 2000}, info.AmountOptions)
+			assert.Equal(t, "CNY", info.TopUpAmountUnit)
+			assert.Equal(t, int64(8), info.MinTopUp, "1 currency unit at 7.3 CNY, rounded up")
+			assert.Empty(t, info.Discount)
+			assert.Equal(t, int64(2000), info.EpayMaxTopUp)
+			assert.Equal(t, 2000.0, info.EpayMaxPayMoney)
+			require.Len(t, info.PaymentChannels, 1)
+			assert.Equal(t, 2000.0, info.PaymentChannels[0].MaxAmount)
+			assert.Equal(t, operation_setting.FeePolicyCustomerSurcharge, info.PaymentChannels[0].FeePolicy)
+			assert.Equal(t, 2.0, info.PaymentChannels[0].FeeRate)
+		})
+
+		t.Run("2% channel: paying 2000 credits 1960 CNY of quota", func(t *testing.T) {
+			setChannels(t, alipay, absorb)
+			money, tradeNo, errorKey := payMoney(t, `{"amount":2000,"channel_id":"ali-fee"}`)
+			require.Equal(t, "2000.00", money, errorKey)
+			order := model.GetTopUpByTradeNo(tradeNo)
+			require.NotNil(t, order)
+			assert.Equal(t, 2000.0, order.Money)
+			assert.Equal(t, 2000.0, order.PayableAmount)
+			assert.Equal(t, 40.0, order.FeeAmount)
+			// 1960 / 7.3 = 268.4931... currency units × 500000, rounded to a whole quota unit.
+			assert.Equal(t, int64(134246575), order.CreditedQuota)
+			assert.Equal(t, int64(268), order.Amount)
+
+			before := paymentChannelTestUserQuota(t, userId)
+			assert.Equal(t, "fail", sendEpayCallback(signedEpayCallback(t, "key-two", "2002", tradeNo, "2040.00")), "the fee is not added to the payment")
+			assert.Equal(t, "success", sendEpayCallback(signedEpayCallback(t, "key-two", "2002", tradeNo, "2000.00")))
+			assert.Equal(t, before+134246575, paymentChannelTestUserQuota(t, userId))
+
+			_, _, errorKey = payMoney(t, `{"amount":2001,"channel_id":"ali-fee"}`)
+			assert.Equal(t, "The top-up amount is outside the range supported by this payment channel", errorKey)
+			money, _, errorKey = payMoney(t, `{"amount":2000,"channel_id":"wx-absorb"}`)
+			assert.Equal(t, "2000.00", money, errorKey)
+			_, _, errorKey = payMoney(t, `{"amount":2001,"channel_id":"wx-absorb"}`)
+			assert.Equal(t, limitErrorKey, errorKey)
+		})
+
+		t.Run("an amount used up by the fee is rejected", func(t *testing.T) {
+			fixedFee := surcharge
+			fixedFee.PaymentChannelLimits = operation_setting.PaymentChannelLimits{FeePolicy: operation_setting.FeePolicyCustomerSurcharge, FixedFee: 10}
+			setChannels(t, fixedFee)
+			_, _, errorKey := payMoney(t, `{"amount":10,"channel_id":"wx-fee"}`)
+			assert.Equal(t, "Payment amount is too low", errorKey)
+		})
+	})
+
+	t.Run("USD display: amounts are currency units", func(t *testing.T) {
+		operation_setting.GetGeneralSetting().QuotaDisplayType = operation_setting.QuotaDisplayTypeUSD
+		t.Cleanup(func() { require.NoError(t, operation_setting.UpdateEpayChannelsByJSON("")) })
+
+		t.Run("legacy Epay order money", func(t *testing.T) {
+			cases := []struct {
+				name      string
+				price     float64
+				discounts map[int]float64
+				amount    int
+				wantMoney string
+			}{
+				{"below the limit", 7.3, nil, 273, "1992.90"},
+				{"just above the limit", 7.3, nil, 274, ""},
+				{"preset that used to show 3650", 7.3, nil, 500, ""},
+				{"exactly the limit", 8, nil, 250, "2000.00"},
+				{"one unit above an exact limit", 8, nil, 251, ""},
+				{"discount brings the money within the limit", 7.3, map[int]float64{300: 0.5}, 300, "1095.00"},
+			}
+			for _, tc := range cases {
+				t.Run(tc.name, func(t *testing.T) {
+					operation_setting.Price = tc.price
+					paymentSetting.AmountDiscount = tc.discounts
+					money, _, errorKey := payMoney(t, fmt.Sprintf(`{"amount":%d,"payment_method":"alipay"}`, tc.amount))
+					if tc.wantMoney == "" {
+						assert.Equal(t, limitErrorKey, errorKey)
+						return
+					}
+					assert.Equal(t, tc.wantMoney, money, errorKey)
+				})
+			}
+		})
+
+		t.Run("top-up info replaces presets above the limit at runtime", func(t *testing.T) {
+			operation_setting.Price = 7.3
+			paymentSetting.AmountDiscount = map[int]float64{300: 0.5}
+			cases := []struct {
+				name        string
+				options     []int
+				wantOptions []int
+			}{
+				{"default presets", []int{10, 20, 50, 100, 200, 500}, []int{10, 20, 50, 100, 200, 273}},
+				{"several stored presets above the limit collapse into one", []int{500, 1000, 100}, []int{273, 100}},
+				{"a discounted preset within the limit stays", []int{300}, []int{300}},
+			}
+			for _, tc := range cases {
+				t.Run(tc.name, func(t *testing.T) {
+					paymentSetting.AmountOptions = tc.options
+					info := getInfo(t)
+					assert.Equal(t, tc.wantOptions, info.AmountOptions)
+					assert.Empty(t, info.TopUpAmountUnit)
+					assert.Equal(t, int64(273), info.EpayMaxTopUp)
+					require.Len(t, info.PayMethods, 1)
+					assert.Equal(t, "273", info.PayMethods[0]["max_topup"])
+				})
+			}
+			assert.NotContains(t, operation_setting.PayMethods[0], "max_topup", "the global pay methods must stay untouched")
+		})
+
+		t.Run("a channel fee does not lower the limit", func(t *testing.T) {
+			operation_setting.Price = 1
+			paymentSetting.AmountDiscount = nil
+			small := absorb
+			small.Id, small.PaymentChannelLimits = "wx-small", operation_setting.PaymentChannelLimits{MaxAmount: 500}
+			setChannels(t, absorb, surcharge, small)
+
+			maxAmounts := map[string]float64{}
+			for _, channel := range listPublicPaymentChannels() {
+				maxAmounts[channel.Id] = channel.MaxAmount
+			}
+			assert.Equal(t, map[string]float64{"wx-absorb": 2000, "wx-fee": 2000, "wx-small": 500}, maxAmounts)
+
+			money, tradeNo, errorKey := payMoney(t, `{"amount":2000,"channel_id":"wx-fee"}`)
+			require.Equal(t, "2000.00", money, errorKey)
+			// 2000 × 3% + 0.50 = 60.50 is deducted: 1939.50 of the 2000 units are credited.
+			assert.Equal(t, int64(1939.5*500000), model.GetTopUpByTradeNo(tradeNo).CreditedQuota)
+			_, _, errorKey = payMoney(t, `{"amount":2001,"channel_id":"wx-fee"}`)
+			assert.Equal(t, limitErrorKey, errorKey)
+		})
 	})
 
 	t.Run("subscription Epay order", func(t *testing.T) {

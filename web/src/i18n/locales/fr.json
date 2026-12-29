@@ -8060,9 +8060,7 @@
     "Maximum ¥{{max}}": "Maximum ¥{{max}}",
     "A single payment cannot exceed ¥{{max}}": "Un paiement unique ne peut pas dépasser ¥{{max}}",
     "No payment channel supports this amount.": "Aucun canal de paiement ne prend en charge ce montant.",
-    "Fee ¥{{fee}} · Pay ¥{{payable}}": "Frais ¥{{fee}} · À payer ¥{{payable}}",
     "Fee breakdown": "Détail des frais",
-    "Recharge amount": "Montant de la recharge",
     "Payment fee": "Frais de paiement",
     "Amount paid": "Montant payé",
     "Pay with USDT": "Payer en USDT",
@@ -8080,6 +8078,13 @@
     "Exact USDT amount": "Montant USDT exact",
     "Copy amount": "Copier le montant",
     "Transfer the exact amount": "Transférez le montant exact",
-    "Send exactly {{amount}} USDT, including every decimal, on the {{chain}} network. A different amount or network cannot be matched to this order.": "Envoyez exactement {{amount}} USDT, décimales comprises, sur le réseau {{chain}}. Un montant ou un réseau différent ne pourra pas être associé à cette commande."
+    "Send exactly {{amount}} USDT, including every decimal, on the {{chain}} network. A different amount or network cannot be matched to this order.": "Envoyez exactement {{amount}} USDT, décimales comprises, sur le réseau {{chain}}. Un montant ou un réseau différent ne pourra pas être associé à cette commande.",
+    "Amount (CNY)": "Montant (CNY)",
+    "Custom Amount (CNY)": "Montant personnalisé (CNY)",
+    "Payment channel fee {{rate}}, deducted from the credited amount": "Frais du canal de paiement {{rate}}, déduits du montant crédité",
+    "Credited ¥{{amount}}": "Crédité ¥{{amount}}",
+    "Fee {{rate}} ¥{{fee}} · Credited ¥{{credit}}": "Frais {{rate}} ¥{{fee}} · Crédité ¥{{credit}}",
+    "Payment fee ({{rate}})": "Frais de paiement ({{rate}})",
+    "Credited amount": "Montant crédité"
   }
 }
