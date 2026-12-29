@@ -34,15 +34,15 @@ import { submitPaymentForm } from '../lib'
 import type { BepusdtCheckout, PaymentChannel } from '../types'
 
 /**
- * Base CNY amount of a top-up, which channel ranges and fees apply to. It is
- * the regular /api/user/amount result regardless of the selected method.
+ * CNY a top-up pays, which channel ranges and fees apply to. It is the
+ * regular /api/user/amount result regardless of the selected method.
  */
-export function useChannelBaseAmount(topupAmount: number, enabled: boolean) {
-  const [baseAmount, setBaseAmount] = useState(0)
+export function useChannelPayAmount(topupAmount: number, enabled: boolean) {
+  const [payAmount, setPayAmount] = useState(0)
 
   useEffect(() => {
     if (!enabled || topupAmount <= 0) {
-      setBaseAmount(0)
+      setPayAmount(0)
       return
     }
     let cancelled = false
@@ -53,17 +53,17 @@ export function useChannelBaseAmount(topupAmount: number, enabled: boolean) {
           isApiSuccess(response) && response.data
             ? Number.parseFloat(response.data)
             : 0
-        setBaseAmount(Number.isFinite(value) ? value : 0)
+        setPayAmount(Number.isFinite(value) ? value : 0)
       })
       .catch(() => {
-        if (!cancelled) setBaseAmount(0)
+        if (!cancelled) setPayAmount(0)
       })
     return () => {
       cancelled = true
     }
   }, [topupAmount, enabled])
 
-  return baseAmount
+  return payAmount
 }
 
 /**

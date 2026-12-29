@@ -8060,9 +8060,7 @@
     "Maximum ¥{{max}}": "最高 ¥{{max}}",
     "A single payment cannot exceed ¥{{max}}": "單筆支付金額不能超過 ¥{{max}}",
     "No payment channel supports this amount.": "沒有支援此金額的支付通道。",
-    "Fee ¥{{fee}} · Pay ¥{{payable}}": "手續費 ¥{{fee}} · 實付 ¥{{payable}}",
     "Fee breakdown": "費用明細",
-    "Recharge amount": "儲值金額",
     "Payment fee": "手續費",
     "Amount paid": "實付金額",
     "Pay with USDT": "USDT 付款",
@@ -8080,6 +8078,13 @@
     "Exact USDT amount": "精確 USDT 金額",
     "Copy amount": "複製金額",
     "Transfer the exact amount": "請轉帳精確金額",
-    "Send exactly {{amount}} USDT, including every decimal, on the {{chain}} network. A different amount or network cannot be matched to this order.": "請在 {{chain}} 網路上轉帳 {{amount}} USDT，小數位必須完全一致。金額或網路不一致將無法對應此訂單。"
+    "Send exactly {{amount}} USDT, including every decimal, on the {{chain}} network. A different amount or network cannot be matched to this order.": "請在 {{chain}} 網路上轉帳 {{amount}} USDT，小數位必須完全一致。金額或網路不一致將無法對應此訂單。",
+    "Amount (CNY)": "金額（人民幣）",
+    "Custom Amount (CNY)": "自訂金額（人民幣）",
+    "Payment channel fee {{rate}}, deducted from the credited amount": "支付通道手續費 {{rate}}，從到帳金額中扣除",
+    "Credited ¥{{amount}}": "到帳 ¥{{amount}}",
+    "Fee {{rate}} ¥{{fee}} · Credited ¥{{credit}}": "手續費 {{rate}}（¥{{fee}}）· 到帳 ¥{{credit}}",
+    "Payment fee ({{rate}})": "手續費（{{rate}}）",
+    "Credited amount": "到帳金額"
   }
 }

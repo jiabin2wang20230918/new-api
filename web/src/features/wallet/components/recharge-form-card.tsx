@@ -25,6 +25,11 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader } from '@/components/ui/card'
 import { IconBadge } from '@/components/ui/icon-badge'
 import { Input } from '@/components/ui/input'
+import {
+  InputGroup,
+  InputGroupAddon,
+  InputGroupInput,
+} from '@/components/ui/input-group'
 import { Label } from '@/components/ui/label'
 import { Skeleton } from '@/components/ui/skeleton'
 import { TitledCard } from '@/components/ui/titled-card'
@@ -39,11 +44,14 @@ import { cn } from '@/lib/utils'
 
 import {
   formatCurrency,
+  formatChannelFeeRate,
   getDiscountLabel,
   getPaymentIcon,
   getMinTopupAmount,
+  getSharedFeeChannel,
   calculatePresetPricing,
   exceedsMaxTopup,
+  quotePaymentChannel,
 } from '../lib'
 import type {
   PaymentMethod,
@@ -75,6 +83,8 @@ interface RechargeFormCardProps {
   loading?: boolean
   priceRatio?: number
   usdExchangeRate?: number
+  /** Top-up amounts are the CNY the user pays (topup_amount_unit 'CNY') */
+  amountInCny?: boolean
   onOpenBilling?: () => void
   creemProducts?: CreemProduct[]
   enableCreemTopup?: boolean
@@ -84,8 +94,8 @@ interface RechargeFormCardProps {
   waffoMinTopup?: number
   onWaffoMethodSelect?: (method: WaffoPayMethod, index: number) => void
   enableWaffoPancakeTopup?: boolean
-  /** Base CNY amount used for payment channel ranges and fees */
-  channelBaseAmount?: number
+  /** CNY the entered amount pays, used for payment channel ranges and fees */
+  channelPayAmount?: number
   onChannelSelect?: (channel: PaymentChannel) => void
 }
 
@@ -108,6 +118,7 @@ export function RechargeFormCard({
   loading,
   priceRatio = 1,
   usdExchangeRate = 1,
+  amountInCny = false,
   onOpenBilling,
   creemProducts,
   enableCreemTopup,
@@ -117,7 +128,7 @@ export function RechargeFormCard({
   waffoMinTopup,
   onWaffoMethodSelect,
   enableWaffoPancakeTopup,
-  channelBaseAmount = 0,
+  channelPayAmount = 0,
   onChannelSelect,
 }: RechargeFormCardProps) {
   const { t } = useTranslation()
@@ -153,6 +164,18 @@ export function RechargeFormCard({
     Array.isArray(waffoPayMethods) && waffoPayMethods.length > 0
   const minTopup = getMinTopupAmount(topupInfo)
   const redemptionEnabled = topupInfo?.enable_redemption !== false
+  // A fee every channel shares can be stated before a channel is chosen.
+  const sharedFeeChannel = hasPaymentChannels
+    ? getSharedFeeChannel(paymentChannels)
+    : undefined
+  const sharedFeeRate = sharedFeeChannel
+    ? formatChannelFeeRate(sharedFeeChannel)
+    : undefined
+  const sharedFeeQuote =
+    sharedFeeChannel && sharedFeeRate && channelPayAmount > 0
+      ? quotePaymentChannel(sharedFeeChannel, channelPayAmount)
+      : undefined
+  const currencyPrefix = amountInCny ? '¥' : ''
 
   if (loading) {
     return (
@@ -235,8 +258,16 @@ export function RechargeFormCard({
               {presetAmounts.length > 0 && (
                 <div className='space-y-2.5 sm:space-y-3'>
                   <Label className='text-muted-foreground text-xs font-medium tracking-wider uppercase'>
-                    {t('Amount')}
+                    {amountInCny ? t('Amount (CNY)') : t('Amount')}
                   </Label>
+                  {sharedFeeRate && (
+                    <p className='text-muted-foreground text-xs'>
+                      {t(
+                        'Payment channel fee {{rate}}, deducted from the credited amount',
+                        { rate: sharedFeeRate }
+                      )}
+                    </p>
+                  )}
                   <div className='grid grid-cols-2 gap-1.5 sm:gap-3 md:grid-cols-4'>
                     {presetAmounts.map((preset) => {
                       const discount =
@@ -250,10 +281,25 @@ export function RechargeFormCard({
                         hasDiscount,
                       } = calculatePresetPricing(
                         preset.value,
-                        priceRatio,
+                        amountInCny ? 1 : priceRatio,
                         discount,
-                        usdExchangeRate
+                        amountInCny ? 1 : usdExchangeRate
                       )
+                      // With CNY amounts the preset is the payment, so the
+                      // card can show what a shared fee leaves credited.
+                      const presetCredit =
+                        amountInCny && sharedFeeChannel && sharedFeeRate
+                          ? quotePaymentChannel(sharedFeeChannel, preset.value)
+                              .credit
+                          : undefined
+                      let presetDetail = t('Pay {{amount}}', {
+                        amount: currencyPrefix + formatCurrency(actualPrice),
+                      })
+                      if (presetCredit !== undefined) {
+                        presetDetail = t('Credited ¥{{amount}}', {
+                          amount: formatCurrency(presetCredit),
+                        })
+                      }
                       return (
                         <Button
                           key={preset.value}
@@ -268,6 +314,7 @@ export function RechargeFormCard({
                         >
                           <div className='flex w-full items-center justify-between'>
                             <div className='text-base font-semibold sm:text-lg'>
+                              {currencyPrefix}
                               {formatNumber(displayValue)}
                             </div>
                             {hasDiscount && (
@@ -290,9 +337,7 @@ export function RechargeFormCard({
                                 }}
                               />
                             ) : (
-                              t('Pay {{amount}}', {
-                                amount: formatCurrency(actualPrice),
-                              })
+                              presetDetail
                             )}
                           </div>
                         </Button>
@@ -307,18 +352,36 @@ export function RechargeFormCard({
                   htmlFor='topup-amount'
                   className='text-muted-foreground text-xs font-medium tracking-wider uppercase'
                 >
-                  {t('Custom Amount')}
+                  {amountInCny ? t('Custom Amount (CNY)') : t('Custom Amount')}
                 </Label>
                 <div className='grid grid-cols-[minmax(0,1fr)_minmax(110px,0.55fr)] gap-2 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-center'>
-                  <Input
-                    id='topup-amount'
-                    type='number'
-                    value={localAmount}
-                    onChange={(e) => handleAmountChange(e.target.value)}
-                    min={minTopup}
-                    placeholder={t('Minimum {{amount}}', { amount: minTopup })}
-                    className='h-9 text-base sm:h-10 sm:text-lg'
-                  />
+                  {amountInCny ? (
+                    <InputGroup className='h-9 sm:h-10'>
+                      <InputGroupAddon>¥</InputGroupAddon>
+                      <InputGroupInput
+                        id='topup-amount'
+                        type='number'
+                        inputMode='numeric'
+                        value={localAmount}
+                        onChange={(e) => handleAmountChange(e.target.value)}
+                        min={minTopup}
+                        placeholder={t('Minimum ¥{{min}}', { min: minTopup })}
+                        className='text-base sm:text-lg'
+                      />
+                    </InputGroup>
+                  ) : (
+                    <Input
+                      id='topup-amount'
+                      type='number'
+                      value={localAmount}
+                      onChange={(e) => handleAmountChange(e.target.value)}
+                      min={minTopup}
+                      placeholder={t('Minimum {{amount}}', {
+                        amount: minTopup,
+                      })}
+                      className='h-9 text-base sm:h-10 sm:text-lg'
+                    />
+                  )}
                   <div className='bg-muted/30 flex min-h-9 items-center justify-between gap-2 rounded-md border px-3 lg:min-w-52'>
                     <span className='text-muted-foreground truncate text-xs'>
                       {t('Amount to pay:')}
@@ -327,17 +390,27 @@ export function RechargeFormCard({
                       <Skeleton className='h-5 w-16' />
                     ) : (
                       <span className='text-sm font-semibold'>
+                        {currencyPrefix}
                         {formatCurrency(paymentAmount)}
                       </span>
                     )}
                   </div>
                 </div>
+                {sharedFeeRate && sharedFeeQuote && sharedFeeQuote.fee > 0 && (
+                  <p className='text-muted-foreground text-xs'>
+                    {t('Fee {{rate}} ¥{{fee}} · Credited ¥{{credit}}', {
+                      rate: sharedFeeRate,
+                      fee: formatCurrency(sharedFeeQuote.fee),
+                      credit: formatCurrency(sharedFeeQuote.credit),
+                    })}
+                  </p>
+                )}
               </div>
 
               {hasPaymentChannels && onChannelSelect && (
                 <PaymentChannelsSection
                   channels={paymentChannels}
-                  baseAmount={channelBaseAmount}
+                  payAmount={channelPayAmount}
                   paymentLoading={paymentLoading}
                   onSelect={onChannelSelect}
                 />

@@ -8060,9 +8060,7 @@
     "Maximum ¥{{max}}": "Maximum ¥{{max}}",
     "A single payment cannot exceed ¥{{max}}": "A single payment cannot exceed ¥{{max}}",
     "No payment channel supports this amount.": "No payment channel supports this amount.",
-    "Fee ¥{{fee}} · Pay ¥{{payable}}": "Fee ¥{{fee}} · Pay ¥{{payable}}",
     "Fee breakdown": "Fee breakdown",
-    "Recharge amount": "Recharge amount",
     "Payment fee": "Payment fee",
     "Amount paid": "Amount paid",
     "Pay with USDT": "Pay with USDT",
@@ -8080,6 +8078,13 @@
     "Exact USDT amount": "Exact USDT amount",
     "Copy amount": "Copy amount",
     "Transfer the exact amount": "Transfer the exact amount",
-    "Send exactly {{amount}} USDT, including every decimal, on the {{chain}} network. A different amount or network cannot be matched to this order.": "Send exactly {{amount}} USDT, including every decimal, on the {{chain}} network. A different amount or network cannot be matched to this order."
+    "Send exactly {{amount}} USDT, including every decimal, on the {{chain}} network. A different amount or network cannot be matched to this order.": "Send exactly {{amount}} USDT, including every decimal, on the {{chain}} network. A different amount or network cannot be matched to this order.",
+    "Amount (CNY)": "Amount (CNY)",
+    "Custom Amount (CNY)": "Custom Amount (CNY)",
+    "Payment channel fee {{rate}}, deducted from the credited amount": "Payment channel fee {{rate}}, deducted from the credited amount",
+    "Credited ¥{{amount}}": "Credited ¥{{amount}}",
+    "Fee {{rate}} ¥{{fee}} · Credited ¥{{credit}}": "Fee {{rate}} ¥{{fee}} · Credited ¥{{credit}}",
+    "Payment fee ({{rate}})": "Payment fee ({{rate}})",
+    "Credited amount": "Credited amount"
   }
 }

@@ -20,10 +20,12 @@ import type { PaymentChannel } from '../types'
 
 export interface PaymentChannelQuote {
   inRange: boolean
-  /** Base CNY amount, which the credited quota follows */
-  base: number
+  /** CNY the user pays, which is also what the gateway charges */
+  pay: number
+  /** Channel fee the user bears, deducted from the credit */
   fee: number
-  payable: number
+  /** CNY credited to the wallet: pay minus fee */
+  credit: number
 }
 
 export interface PaymentChannelOption {
@@ -38,39 +40,75 @@ function roundCents(value: number): number {
 
 /**
  * Mirrors the server fee rule (setting/operation_setting PaymentChannelLimits.Fee)
- * for display. The server recomputes it when the order is created.
+ * for display: the user pays the amount, and a customer surcharge
+ * (pay × fee_rate% + fixed_fee, in cents) is deducted from the credit. The
+ * server recomputes it when the order is created.
  */
 export function quotePaymentChannel(
   channel: PaymentChannel,
-  baseAmount: number
+  payAmount: number
 ): PaymentChannelQuote {
-  const base = roundCents(baseAmount)
+  const pay = roundCents(payAmount)
   const inRange =
-    !(channel.min_amount > 0 && base < channel.min_amount) &&
-    !(channel.max_amount > 0 && base > channel.max_amount)
+    !(channel.min_amount > 0 && pay < channel.min_amount) &&
+    !(channel.max_amount > 0 && pay > channel.max_amount)
   if (channel.fee_policy !== 'customer_surcharge') {
-    return { inRange, base, fee: 0, payable: base }
+    return { inRange, pay, fee: 0, credit: pay }
   }
   const fee = roundCents(
-    (base * channel.fee_rate) / 100 + (channel.fixed_fee || 0)
+    (pay * channel.fee_rate) / 100 + (channel.fixed_fee || 0)
   )
-  return { inRange, base, fee, payable: roundCents(base + fee) }
+  return { inRange, pay, fee, credit: roundCents(pay - fee) }
 }
 
 /**
- * Lists the channels to show for an amount: out-of-range channels are hidden
- * when configured so, otherwise shown disabled.
+ * The fee rule of a channel the user bears, as display text such as "2%" or
+ * "3% + ¥0.5"; undefined when the merchant absorbs the fee.
+ */
+export function formatChannelFeeRate(
+  channel: PaymentChannel
+): string | undefined {
+  if (channel.fee_policy !== 'customer_surcharge') return undefined
+  const rate = channel.fee_rate || 0
+  const fixed = channel.fixed_fee || 0
+  if (rate <= 0 && fixed <= 0) return undefined
+  if (fixed <= 0) return `${rate}%`
+  if (rate <= 0) return `¥${fixed}`
+  return `${rate}% + ¥${fixed}`
+}
+
+/**
+ * The channel whose fee applies to every amount when all channels share one
+ * fee rule, so the page can state the fee before a channel is chosen;
+ * undefined when there are no channels or their fee rules differ.
+ */
+export function getSharedFeeChannel(
+  channels: PaymentChannel[]
+): PaymentChannel | undefined {
+  const [first] = channels
+  if (!first) return undefined
+  const rate = formatChannelFeeRate(first)
+  return channels.every((channel) => formatChannelFeeRate(channel) === rate)
+    ? first
+    : undefined
+}
+
+/**
+ * Lists the channels to show for an amount paid: out-of-range channels are
+ * hidden when configured so, otherwise shown disabled.
  */
 export function listPaymentChannelOptions(
   channels: PaymentChannel[],
-  baseAmount: number
+  payAmount: number
 ): PaymentChannelOption[] {
   return channels
     .map((channel) => {
-      const quote = quotePaymentChannel(channel, baseAmount)
+      const quote = quotePaymentChannel(channel, payAmount)
       return { channel, quote, disabled: !quote.inRange }
     })
-    .filter((option) => !(option.disabled && option.channel.hide_amount_out_range))
+    .filter(
+      (option) => !(option.disabled && option.channel.hide_amount_out_range)
+    )
 }
 
 /** Short badge label of a channel's network or wallet type. */

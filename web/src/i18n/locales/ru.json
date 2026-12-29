@@ -8060,9 +8060,7 @@
     "Maximum ¥{{max}}": "Максимум ¥{{max}}",
     "A single payment cannot exceed ¥{{max}}": "Сумма одного платежа не может превышать ¥{{max}}",
     "No payment channel supports this amount.": "Ни один платёжный канал не поддерживает эту сумму.",
-    "Fee ¥{{fee}} · Pay ¥{{payable}}": "Комиссия ¥{{fee}} · К оплате ¥{{payable}}",
     "Fee breakdown": "Детализация комиссии",
-    "Recharge amount": "Сумма пополнения",
     "Payment fee": "Комиссия за оплату",
     "Amount paid": "Сумма к оплате",
     "Pay with USDT": "Оплата в USDT",
@@ -8080,6 +8078,13 @@
     "Exact USDT amount": "Точная сумма USDT",
     "Copy amount": "Копировать сумму",
     "Transfer the exact amount": "Переведите точную сумму",
-    "Send exactly {{amount}} USDT, including every decimal, on the {{chain}} network. A different amount or network cannot be matched to this order.": "Отправьте ровно {{amount}} USDT, включая все знаки после запятой, в сети {{chain}}. Другую сумму или сеть невозможно сопоставить с этим заказом."
+    "Send exactly {{amount}} USDT, including every decimal, on the {{chain}} network. A different amount or network cannot be matched to this order.": "Отправьте ровно {{amount}} USDT, включая все знаки после запятой, в сети {{chain}}. Другую сумму или сеть невозможно сопоставить с этим заказом.",
+    "Amount (CNY)": "Сумма (CNY)",
+    "Custom Amount (CNY)": "Своя сумма (CNY)",
+    "Payment channel fee {{rate}}, deducted from the credited amount": "Комиссия платёжного канала {{rate}} вычитается из зачисляемой суммы",
+    "Credited ¥{{amount}}": "Зачислено ¥{{amount}}",
+    "Fee {{rate}} ¥{{fee}} · Credited ¥{{credit}}": "Комиссия {{rate}} ¥{{fee}} · Зачислено ¥{{credit}}",
+    "Payment fee ({{rate}})": "Комиссия за платёж ({{rate}})",
+    "Credited amount": "Сумма зачисления"
   }
 }

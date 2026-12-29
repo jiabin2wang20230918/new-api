@@ -8060,9 +8060,7 @@
     "Maximum ¥{{max}}": "最高 ¥{{max}}",
     "A single payment cannot exceed ¥{{max}}": "1回のお支払いは ¥{{max}} を超えられません",
     "No payment channel supports this amount.": "この金額に対応する決済チャネルはありません。",
-    "Fee ¥{{fee}} · Pay ¥{{payable}}": "手数料 ¥{{fee}} · 支払額 ¥{{payable}}",
     "Fee breakdown": "手数料の内訳",
-    "Recharge amount": "チャージ金額",
     "Payment fee": "決済手数料",
     "Amount paid": "支払金額",
     "Pay with USDT": "USDT で支払う",
@@ -8080,6 +8078,13 @@
     "Exact USDT amount": "正確な USDT 金額",
     "Copy amount": "金額をコピー",
     "Transfer the exact amount": "正確な金額を送金してください",
-    "Send exactly {{amount}} USDT, including every decimal, on the {{chain}} network. A different amount or network cannot be matched to this order.": "{{chain}} ネットワークで、小数点以下も含めて正確に {{amount}} USDT を送金してください。金額やネットワークが異なると、この注文と照合できません。"
+    "Send exactly {{amount}} USDT, including every decimal, on the {{chain}} network. A different amount or network cannot be matched to this order.": "{{chain}} ネットワークで、小数点以下も含めて正確に {{amount}} USDT を送金してください。金額やネットワークが異なると、この注文と照合できません。",
+    "Amount (CNY)": "金額（CNY）",
+    "Custom Amount (CNY)": "カスタム金額（CNY）",
+    "Payment channel fee {{rate}}, deducted from the credited amount": "決済チャネル手数料 {{rate}} は入金額から差し引かれます",
+    "Credited ¥{{amount}}": "入金 ¥{{amount}}",
+    "Fee {{rate}} ¥{{fee}} · Credited ¥{{credit}}": "手数料 {{rate}} ¥{{fee}} · 入金 ¥{{credit}}",
+    "Payment fee ({{rate}})": "決済手数料（{{rate}}）",
+    "Credited amount": "入金額"
   }
 }

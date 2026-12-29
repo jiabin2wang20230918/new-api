@@ -189,18 +189,18 @@ export function BepusdtCheckoutDialog(props: BepusdtCheckoutDialogProps) {
 
       <div className='space-y-1 border-t pt-3 text-sm'>
         <div className='flex justify-between'>
-          <span className='text-muted-foreground'>{t('Recharge amount')}</span>
-          <span>¥{formatCurrency(checkout.base_cny)}</span>
+          <span className='text-muted-foreground'>{t('Amount paid')}</span>
+          <span>¥{formatCurrency(checkout.payable_cny)}</span>
         </div>
         {checkout.fee_cny > 0 && (
           <div className='flex justify-between'>
             <span className='text-muted-foreground'>{t('Payment fee')}</span>
-            <span>+ ¥{formatCurrency(checkout.fee_cny)}</span>
+            <span>− ¥{formatCurrency(checkout.fee_cny)}</span>
           </div>
         )}
         <div className='flex justify-between font-medium'>
-          <span>{t('Amount paid')}</span>
-          <span>¥{formatCurrency(checkout.payable_cny)}</span>
+          <span>{t('Credited amount')}</span>
+          <span>¥{formatCurrency(checkout.credit_cny)}</span>
         </div>
       </div>
     </Dialog>

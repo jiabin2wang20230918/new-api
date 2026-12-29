@@ -166,6 +166,14 @@ export function getDefaultPaymentType(topupInfo: TopupInfo | null): string {
 }
 
 /**
+ * Whether top-up amounts are the CNY the user pays (presets, custom amount
+ * and payment requests) rather than quota units.
+ */
+export function isCnyTopupAmount(topupInfo: TopupInfo | null): boolean {
+  return topupInfo?.topup_amount_unit === 'CNY'
+}
+
+/**
  * Get minimum topup amount from topup info
  */
 export function getMinTopupAmount(topupInfo: TopupInfo | null): number {

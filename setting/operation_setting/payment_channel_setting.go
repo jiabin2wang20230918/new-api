@@ -234,28 +234,32 @@ func (limits PaymentChannelLimits) validate() error {
 	return nil
 }
 
-// AmountInRange reports whether a base CNY amount is inside the channel range.
-func (limits PaymentChannelLimits) AmountInRange(baseAmount float64) bool {
-	if limits.MinAmount > 0 && baseAmount < limits.MinAmount {
+// AmountInRange reports whether a CNY amount paid through the channel is
+// inside the channel range.
+func (limits PaymentChannelLimits) AmountInRange(payAmount float64) bool {
+	if limits.MinAmount > 0 && payAmount < limits.MinAmount {
 		return false
 	}
-	if limits.MaxAmount > 0 && baseAmount > limits.MaxAmount {
+	if limits.MaxAmount > 0 && payAmount > limits.MaxAmount {
 		return false
 	}
 	return true
 }
 
-// Fee returns the fee and the payable amount for a base CNY amount, both in
-// cents precision. Only customer_surcharge adds a fee to what the buyer pays;
-// the credited quota always follows the base amount.
-func (limits PaymentChannelLimits) Fee(baseAmount float64) (feeAmount float64, payableAmount float64) {
-	base := decimal.NewFromFloat(baseAmount).Round(2)
+// Fee splits the CNY amount the buyer pays through the channel into the
+// channel fee and the amount credited to the wallet, both in cents. The
+// buyer always pays payAmount; a customer_surcharge fee
+// (pay × fee_rate% + fixed_fee, rounded to cents) is deducted from the
+// credit, and merchant_absorb credits the whole payment. The credit is not
+// positive when the fee takes the whole payment.
+func (limits PaymentChannelLimits) Fee(payAmount float64) (feeAmount float64, creditAmount float64) {
+	pay := decimal.NewFromFloat(payAmount).Round(2)
 	if limits.FeePolicy != FeePolicyCustomerSurcharge {
-		return 0, base.InexactFloat64()
+		return 0, pay.InexactFloat64()
 	}
-	fee := base.Mul(decimal.NewFromFloat(limits.FeeRate)).Div(decimal.NewFromInt(100)).
+	fee := pay.Mul(decimal.NewFromFloat(limits.FeeRate)).Div(decimal.NewFromInt(100)).
 		Add(decimal.NewFromFloat(limits.FixedFee)).Round(2)
-	return fee.InexactFloat64(), base.Add(fee).Round(2).InexactFloat64()
+	return fee.InexactFloat64(), pay.Sub(fee).InexactFloat64()
 }
 
 // MergeEpayChannelSecrets keeps the stored merchant key of a channel when the

@@ -25,12 +25,16 @@ type TopUp struct {
 	CompleteTime    int64   `json:"complete_time"`
 	Status          string  `json:"status"`
 
-	// Channel orders (multi-channel Epay, BEpusdt). Money stays the base CNY
-	// amount that the credited quota follows; PayableAmount is what the buyer
-	// pays including a customer surcharge. Legacy orders leave these empty.
+	// Epay and BEpusdt orders. PayableAmount is the CNY amount sent to the
+	// gateway and Money the same amount. A customer-borne channel fee
+	// (FeeAmount) is deducted from what is credited, not added to the
+	// payment. CreditedQuota is the quota the order credits, fixed when the
+	// order is created; orders created before it existed leave it 0 and
+	// credit Amount × QuotaPerUnit.
 	ChannelId     string  `json:"channel_id" gorm:"type:varchar(64);default:''"`
 	FeeAmount     float64 `json:"fee_amount" gorm:"type:decimal(12,2);not null;default:0"`
 	PayableAmount float64 `json:"payable_amount" gorm:"type:decimal(12,2);not null;default:0"`
+	CreditedQuota int64   `json:"credited_quota" gorm:"not null;default:0"`
 	// BEpusdt checkout details.
 	ExternalTradeId string `json:"external_trade_id" gorm:"type:varchar(128);default:''"`
 	WalletAddress   string `json:"wallet_address" gorm:"type:varchar(128);default:''"`
@@ -45,6 +49,21 @@ func (topUp *TopUp) ExpectedPaidAmount() float64 {
 		return topUp.PayableAmount
 	}
 	return topUp.Money
+}
+
+// creditQuota is the quota an Epay or BEpusdt order adds to the wallet: the
+// CreditedQuota fixed at checkout, or Amount × QuotaPerUnit for an order
+// created before CreditedQuota existed.
+func (topUp *TopUp) creditQuota() (int, error) {
+	quota := decimal.NewFromInt(topUp.CreditedQuota)
+	if topUp.CreditedQuota <= 0 {
+		quota = decimal.NewFromInt(topUp.Amount).Mul(decimal.NewFromFloat(common.QuotaPerUnit))
+	}
+	value, err := common.WalletQuotaFromDecimalStrict(quota)
+	if err != nil || value <= 0 {
+		return 0, ErrInvalidTopUpQuota
+	}
+	return value, nil
 }
 
 // paidAmountMatches allows a one-cent difference for gateway rounding.
@@ -75,8 +94,8 @@ var (
 	ErrPaymentMethodMismatch  = errors.New("payment method mismatch")
 	ErrPaymentChannelMismatch = errors.New("payment channel mismatch")
 	ErrPaymentAmountMismatch  = errors.New("payment amount mismatch")
-	ErrTopUpNotFound         = errors.New("topup not found")
-	ErrTopUpStatusInvalid    = errors.New("topup status invalid")
+	ErrTopUpNotFound          = errors.New("topup not found")
+	ErrTopUpStatusInvalid     = errors.New("topup status invalid")
 	// The quota errors reach the web console, so they carry message keys.
 	ErrInvalidTopUpQuota        error = common.NewMessage("Invalid top-up quota")
 	ErrTopUpQuotaLimitExceeded  error = common.NewMessage("Top-up quota limit exceeded")
@@ -248,11 +267,9 @@ func RechargeEpay(tradeNo string, actualPaymentMethod string, callerIp string, c
 			topUp.PaymentMethod = actualPaymentMethod
 		}
 		var quotaErr error
-		quotaToAdd, quotaErr = common.WalletQuotaFromDecimalStrict(
-			decimal.NewFromInt(topUp.Amount).Mul(decimal.NewFromFloat(common.QuotaPerUnit)),
-		)
-		if quotaErr != nil || quotaToAdd <= 0 {
-			return ErrInvalidTopUpQuota
+		quotaToAdd, quotaErr = topUp.creditQuota()
+		if quotaErr != nil {
+			return quotaErr
 		}
 		topUp.CompleteTime = common.GetTimestamp()
 		topUp.Status = common.TopUpStatusSuccess
@@ -541,18 +558,19 @@ func ManualCompleteTopUp(tradeNo string, callerIp string) error {
 
 		// 计算应充值额度：
 		// - Stripe 订单：Money 代表经分组倍率换算后的美元数量，直接 * QuotaPerUnit
-		// - 其他订单（如易支付）：Amount 为美元数量，* QuotaPerUnit
+		// - 其他订单（如易支付）：下单时确定的 CreditedQuota；旧订单为 Amount * QuotaPerUnit
 		var quotaErr error
 		if topUp.PaymentProvider == PaymentProviderStripe {
 			quotaToAdd, quotaErr = common.WalletQuotaFromDecimalStrict(
 				decimal.NewFromFloat(topUp.Money).Mul(decimal.NewFromFloat(common.QuotaPerUnit)),
 			)
+			if quotaErr == nil && quotaToAdd <= 0 {
+				quotaErr = ErrInvalidTopUpQuota
+			}
 		} else {
-			quotaToAdd, quotaErr = common.WalletQuotaFromDecimalStrict(
-				decimal.NewFromInt(topUp.Amount).Mul(decimal.NewFromFloat(common.QuotaPerUnit)),
-			)
+			quotaToAdd, quotaErr = topUp.creditQuota()
 		}
-		if quotaErr != nil || quotaToAdd <= 0 {
+		if quotaErr != nil {
 			return ErrInvalidTopUpQuota
 		}
 

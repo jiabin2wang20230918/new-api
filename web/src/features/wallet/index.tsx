@@ -25,8 +25,8 @@ import { useSystemConfig } from '@/hooks/use-system-config'
 import { getSelf } from '@/lib/api'
 
 import { AffiliateRewardsCard } from './components/affiliate-rewards-card'
-import { BillingHistoryDialog } from './components/dialogs/billing-history-dialog'
 import { BepusdtCheckoutDialog } from './components/dialogs/bepusdt-checkout-dialog'
+import { BillingHistoryDialog } from './components/dialogs/billing-history-dialog'
 import { CreemConfirmDialog } from './components/dialogs/creem-confirm-dialog'
 import { PaymentConfirmDialog } from './components/dialogs/payment-confirm-dialog'
 import { TransferDialog } from './components/dialogs/transfer-dialog'
@@ -43,7 +43,7 @@ import {
   useCreemPayment,
   useWaffoPayment,
   useWaffoPancakePayment,
-  useChannelBaseAmount,
+  useChannelPayAmount,
   useChannelPayment,
 } from './hooks'
 import {
@@ -51,6 +51,8 @@ import {
   getMinTopupAmount,
   dispatchSelectedPayment,
   exceedsMaxTopup,
+  formatChannelFeeRate,
+  isCnyTopupAmount,
   quotePaymentChannel,
 } from './lib'
 import type {
@@ -123,12 +125,16 @@ export function Wallet(props: WalletProps) {
   )
   const [bepusdtCheckout, setBepusdtCheckout] =
     useState<BepusdtCheckout | null>(null)
-  const channelBaseAmount = useChannelBaseAmount(
+  const amountInCny = isCnyTopupAmount(topupInfo)
+  const channelPayAmount = useChannelPayAmount(
     topupAmount,
     (topupInfo?.payment_channels?.length ?? 0) > 0
   )
   const selectedChannelQuote = selectedChannel
-    ? quotePaymentChannel(selectedChannel, channelBaseAmount)
+    ? {
+        ...quotePaymentChannel(selectedChannel, channelPayAmount),
+        rate: formatChannelFeeRate(selectedChannel),
+      }
     : undefined
 
   // Fetch and refresh user data
@@ -163,18 +169,24 @@ export function Wallet(props: WalletProps) {
   useEffect(() => {
     if (topupInfo && !topupAmountInitializedRef.current) {
       topupAmountInitializedRef.current = true
-      // The initial amount must also fit the Epay single-order limit
-      const initialAmount = Math.min(
+      // The initial amount must also fit the Epay single-order limit. CNY
+      // amounts start at the first round preset rather than the minimum.
+      const firstPreset = presetAmounts[0]?.value
+      let initialAmount = Math.min(
         getMinTopupAmount(topupInfo),
         topupInfo.epay_max_topup || Number.POSITIVE_INFINITY
       )
+      if (isCnyTopupAmount(topupInfo) && firstPreset) {
+        initialAmount = firstPreset
+        setSelectedPreset(firstPreset)
+      }
       setTopupAmount(initialAmount)
 
       // Calculate initial payment amount with default payment type
       const defaultPaymentType = getDefaultPaymentType(topupInfo)
       calculatePaymentAmount(initialAmount, defaultPaymentType)
     }
-  }, [topupInfo, calculatePaymentAmount])
+  }, [topupInfo, presetAmounts, calculatePaymentAmount])
 
   // Get current payment type (selected or default)
   const getCurrentPaymentType = useCallback(() => {
@@ -372,6 +384,7 @@ export function Wallet(props: WalletProps) {
                   loading={topupLoading}
                   priceRatio={(status?.price as number) || 1}
                   usdExchangeRate={effectiveUsdExchangeRate}
+                  amountInCny={amountInCny}
                   onOpenBilling={() => setBillingDialogOpen(true)}
                   creemProducts={topupInfo?.creem_products}
                   enableCreemTopup={topupInfo?.enable_creem_topup}
@@ -383,7 +396,7 @@ export function Wallet(props: WalletProps) {
                   enableWaffoPancakeTopup={
                     topupInfo?.enable_waffo_pancake_topup
                   }
-                  channelBaseAmount={channelBaseAmount}
+                  channelPayAmount={channelPayAmount}
                   onChannelSelect={handleChannelSelect}
                 />
               </div>
@@ -414,14 +427,17 @@ export function Wallet(props: WalletProps) {
         onOpenChange={setConfirmDialogOpen}
         onConfirm={handlePaymentConfirm}
         topupAmount={topupAmount}
-        paymentAmount={selectedChannelQuote?.payable ?? paymentAmount}
+        paymentAmount={selectedChannelQuote?.pay ?? paymentAmount}
         paymentMethod={selectedPaymentMethod}
         calculating={selectedChannelQuote ? false : calculating}
         processing={
-          processing || waffoProcessing || pancakeProcessing || channelProcessing
+          processing ||
+          waffoProcessing ||
+          pancakeProcessing ||
+          channelProcessing
         }
         discountRate={getDiscountRate()}
-        usdExchangeRate={effectiveUsdExchangeRate}
+        usdExchangeRate={amountInCny ? 1 : effectiveUsdExchangeRate}
         feeBreakdown={selectedChannelQuote}
       />
 

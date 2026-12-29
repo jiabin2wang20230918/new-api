@@ -8060,9 +8060,7 @@
     "Maximum ¥{{max}}": "Tối đa ¥{{max}}",
     "A single payment cannot exceed ¥{{max}}": "Mỗi lần thanh toán không được vượt quá ¥{{max}}",
     "No payment channel supports this amount.": "Không có kênh thanh toán nào hỗ trợ số tiền này.",
-    "Fee ¥{{fee}} · Pay ¥{{payable}}": "Phí ¥{{fee}} · Thanh toán ¥{{payable}}",
     "Fee breakdown": "Chi tiết phí",
-    "Recharge amount": "Số tiền nạp",
     "Payment fee": "Phí thanh toán",
     "Amount paid": "Số tiền thanh toán",
     "Pay with USDT": "Thanh toán bằng USDT",
@@ -8080,6 +8078,13 @@
     "Exact USDT amount": "Số tiền USDT chính xác",
     "Copy amount": "Sao chép số tiền",
     "Transfer the exact amount": "Chuyển đúng số tiền",
-    "Send exactly {{amount}} USDT, including every decimal, on the {{chain}} network. A different amount or network cannot be matched to this order.": "Gửi chính xác {{amount}} USDT, bao gồm mọi chữ số thập phân, trên mạng {{chain}}. Số tiền hoặc mạng khác sẽ không thể khớp với đơn hàng này."
+    "Send exactly {{amount}} USDT, including every decimal, on the {{chain}} network. A different amount or network cannot be matched to this order.": "Gửi chính xác {{amount}} USDT, bao gồm mọi chữ số thập phân, trên mạng {{chain}}. Số tiền hoặc mạng khác sẽ không thể khớp với đơn hàng này.",
+    "Amount (CNY)": "Số tiền (CNY)",
+    "Custom Amount (CNY)": "Số tiền tùy chỉnh (CNY)",
+    "Payment channel fee {{rate}}, deducted from the credited amount": "Phí kênh thanh toán {{rate}}, được trừ vào số tiền nạp",
+    "Credited ¥{{amount}}": "Nạp ¥{{amount}}",
+    "Fee {{rate}} ¥{{fee}} · Credited ¥{{credit}}": "Phí {{rate}} ¥{{fee}} · Nạp ¥{{credit}}",
+    "Payment fee ({{rate}})": "Phí thanh toán ({{rate}})",
+    "Credited amount": "Số tiền được nạp"
   }
 }

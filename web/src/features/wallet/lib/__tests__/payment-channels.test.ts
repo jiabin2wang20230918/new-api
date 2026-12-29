@@ -20,7 +20,9 @@ import { describe, expect, it } from 'vitest'
 
 import type { PaymentChannel } from '../../types'
 import {
+  formatChannelFeeRate,
   formatCountdown,
+  getSharedFeeChannel,
   listPaymentChannelOptions,
   quotePaymentChannel,
   secondsUntil,
@@ -44,17 +46,61 @@ function channel(overrides: Partial<PaymentChannel>): PaymentChannel {
 }
 
 describe('quotePaymentChannel', () => {
-  it('adds the rate and fixed fee in cents when the customer pays the fee', () => {
+  it('deducts the rate and fixed fee in cents from the credit when the customer bears the fee', () => {
     const quote = quotePaymentChannel(
-      channel({ fee_policy: 'customer_surcharge', fee_rate: 5.5, fixed_fee: 0.3 }),
+      channel({
+        fee_policy: 'customer_surcharge',
+        fee_rate: 5.5,
+        fixed_fee: 0.3,
+      }),
       103.5
     )
-    expect(quote).toEqual({ inRange: true, base: 103.5, fee: 5.99, payable: 109.49 })
+    expect(quote).toEqual({
+      inRange: true,
+      pay: 103.5,
+      fee: 5.99,
+      credit: 97.51,
+    })
   })
 
-  it('charges only the base amount when the merchant absorbs the fee', () => {
+  it('credits the whole payment when the merchant absorbs the fee', () => {
     const quote = quotePaymentChannel(channel({ fee_rate: 3 }), 100)
-    expect(quote).toEqual({ inRange: true, base: 100, fee: 0, payable: 100 })
+    expect(quote).toEqual({ inRange: true, pay: 100, fee: 0, credit: 100 })
+  })
+})
+
+describe('formatChannelFeeRate', () => {
+  it.each([
+    [{ fee_policy: 'customer_surcharge', fee_rate: 2 }, '2%'],
+    [
+      { fee_policy: 'customer_surcharge', fee_rate: 3, fixed_fee: 0.5 },
+      '3% + ¥0.5',
+    ],
+    [{ fee_policy: 'customer_surcharge', fixed_fee: 1 }, '¥1'],
+    [{ fee_policy: 'customer_surcharge' }, undefined],
+    [{ fee_policy: 'merchant_absorb', fee_rate: 2 }, undefined],
+  ] as const)('formats %o as %s', (overrides, expected) => {
+    expect(formatChannelFeeRate(channel(overrides))).toBe(expected)
+  })
+})
+
+describe('getSharedFeeChannel', () => {
+  const alipay = channel({
+    id: 'alipay',
+    fee_policy: 'customer_surcharge',
+    fee_rate: 2,
+  })
+
+  it('returns the channel when every channel has the same fee rule', () => {
+    const wechat = { ...alipay, id: 'wechat' }
+    expect(getSharedFeeChannel([alipay, wechat])).toBe(alipay)
+  })
+
+  it('returns undefined when fee rules differ or there are no channels', () => {
+    expect(
+      getSharedFeeChannel([alipay, channel({ id: 'absorb' })])
+    ).toBeUndefined()
+    expect(getSharedFeeChannel([])).toBeUndefined()
   })
 })
 
@@ -67,7 +113,9 @@ describe('listPaymentChannelOptions', () => {
 
   it('hides out-of-range channels set to hide and disables the others', () => {
     const options = listPaymentChannelOptions(ranged, 30)
-    expect(options.map((option) => [option.channel.id, option.disabled])).toEqual([
+    expect(
+      options.map((option) => [option.channel.id, option.disabled])
+    ).toEqual([
       ['shown', true],
       ['open', false],
     ])
@@ -79,25 +127,28 @@ describe('listPaymentChannelOptions', () => {
   })
 
   // The production Alipay channel: a 2% customer surcharge, with the
-  // max_amount the server derives from the 2000 CNY Epay order limit.
-  it('enables the 2% surcharge channel only while the payable fits 2000 CNY', () => {
+  // 2000 CNY Epay order limit as max_amount.
+  it('allows paying 2000 CNY on the 2% channel and credits 1960', () => {
     const alipay = channel({
       id: 'alipay',
       channel_type: 'alipay',
       min_amount: 20,
-      max_amount: 1960.78,
+      max_amount: 2000,
       fee_policy: 'customer_surcharge',
       fee_rate: 2,
     })
 
-    const [top] = listPaymentChannelOptions([alipay], 268 * 7.3)
+    const [top] = listPaymentChannelOptions([alipay], 2000)
     expect(top.disabled).toBe(false)
-    expect(top.quote).toEqual({ inRange: true, base: 1956.4, fee: 39.13, payable: 1995.53 })
-    expect(quotePaymentChannel(alipay, 1960.78).payable).toBe(2000)
+    expect(top.quote).toEqual({
+      inRange: true,
+      pay: 2000,
+      fee: 40,
+      credit: 1960,
+    })
 
-    const [above] = listPaymentChannelOptions([alipay], 269 * 7.3)
+    const [above] = listPaymentChannelOptions([alipay], 2001)
     expect(above.disabled).toBe(true)
-    expect(above.quote.payable).toBe(2002.97)
   })
 })
 
